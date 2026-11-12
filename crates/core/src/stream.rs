@@ -2,7 +2,8 @@
 //! through the cumulative plaintext sizes; the chunk is fetched from its
 //! backend, decompressed, checked against its hash, and the right slice served.
 //! The server streams (WebDAV, previews): a redirect can't split one response
-//! across chunks nor translate a `Range` (docs/decisions.md).
+//! across chunks nor translate a `Range` (wiki: Upload flow,
+//! Presigned URLs and downloads).
 
 use bytes::Bytes;
 use futures::Stream;

@@ -3253,7 +3253,7 @@
         "tags": [
           "sharing"
         ],
-        "summary": "Put one of the organization's libraries in the namespace (the owner):\nfrom now on, it dedups with the namespace's other libraries, both ways.\nEvery member of each can then probe the others' content: a security\ndecision (decisions.md, Trust boundary).",
+        "summary": "Put one of the organization's libraries in the namespace (the owner):\nfrom now on, it dedups with the namespace's other libraries, both ways.\nEvery member of each can then probe the others' content: a security\ndecision (wiki: Chunks and dedup, Trust boundary).",
         "operationId": "add_library",
         "parameters": [
           {
@@ -7437,7 +7437,7 @@
       },
       "StartLoginFlow": {
         "type": "object",
-        "description": "Start a device's login through the browser (docs/decisions.md, Authentication).",
+        "description": "Start a device's login through the browser (wiki: Accounts and access, App passwords and devices).",
         "required": [
           "name"
         ],

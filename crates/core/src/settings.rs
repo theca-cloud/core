@@ -240,7 +240,7 @@ pub struct Smtp {
     pub port: u16,
     pub tls: SmtpTls,
     pub username: Option<String>,
-    /// A path, like every secret (decisions.md, Configuration).
+    /// A path, like every secret (wiki: Server, Configuration).
     pub password_file: Option<String>,
     /// The sender, e.g. `Theca <noreply@example.com>`.
     pub from: String,

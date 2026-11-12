@@ -1,7 +1,7 @@
 //! Emails: queued in the `email` table (in the transaction that needs them),
 //! sent by the `email_send` job. A link's token is created at send time, in
 //! the send's transaction: a failed send rolls it back, the retry makes a new
-//! one, and the queue never holds a token (docs/decisions.md, Background jobs).
+//! one, and the queue never holds a token (wiki: Server, Background jobs).
 
 use std::time::Duration;
 

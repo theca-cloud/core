@@ -72,8 +72,8 @@ last_release() {
     fi
 }
 
-# Released migrations are never edited nor deleted (decisions.md, Schema and
-# migrations): data already depends on them. Against the working tree, so an
+# Released migrations are never edited nor deleted (wiki: Architecture,
+# Schema and migrations): data already depends on them. Against the working tree, so an
 # uncommitted edit fails too; renames count as a deletion.
 migration_guard() {
     last=$(last_release) || return 0
@@ -98,7 +98,7 @@ api_compatibility() {
     }
     case "$last" in
     v0.* | 0.*)
-        # Beta (decisions.md, Versions): the API may still break until 1.0.
+        # Beta (wiki: Releases, Branches and versions): the API may still break until 1.0.
         echo "last release $last is beta (0.x): breaking API changes allowed until 1.0"
         return
         ;;

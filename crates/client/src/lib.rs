@@ -1,6 +1,6 @@
 //! Client engine shared by every Theca client (the CLI natively, the web app
 //! through WASM): the API over the `common` types, uploads and downloads,
-//! written once (docs/decisions.md, Architecture).
+//! written once (wiki: Architecture, One client engine).
 
 mod api;
 mod download;

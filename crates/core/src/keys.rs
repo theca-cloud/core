@@ -1,5 +1,5 @@
 //! Secret keys read from files (`SERVER_KEY__FILE`, `DATA_KEY__FILE`), never
-//! written (decisions.md, Configuration), and the cipher for secrets stored in
+//! written (wiki: Server, Configuration), and the cipher for secrets stored in
 //! the database.
 
 use std::path::Path;

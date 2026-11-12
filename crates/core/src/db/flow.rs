@@ -1,5 +1,5 @@
-//! Login flows: a device logging in through the browser (docs/decisions.md,
-//! Authentication). A flow lives 15 minutes; the poll that finds it approved
+//! Login flows: a device logging in through the browser (wiki: Accounts
+//! and access, App passwords and devices). A flow lives 15 minutes; the poll that finds it approved
 //! creates the device's app password and deletes it.
 
 use chrono::{DateTime, Utc};

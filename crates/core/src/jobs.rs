@@ -1,5 +1,5 @@
 //! Background jobs: one runner for every job, looping "wait, run", each run
-//! recorded in `job_run`. See docs/decisions.md, Background jobs.
+//! recorded in `job_run`. See wiki: Server, Background jobs.
 //!
 //! - The wait comes from the last finished run (interrupted runs don't count),
 //!   so restarts neither starve a job nor delay the resumption of a run a
@@ -260,7 +260,7 @@ fn panic_message(payload: Box<dyn std::any::Any + Send>) -> String {
 
 /// Chunks no version references, untouched for the grace period, whose upload
 /// URL has expired, plus tombstoned ones (a cancel, or an interrupted run).
-/// Three steps (docs/decisions.md, Garbage collection): mark `deleting_at`,
+/// Three steps (wiki: Upload flow, Garbage collection): mark `deleting_at`,
 /// delete the object, delete the row.
 ///
 /// Marking flips the generated `ready`, which `chunk_in_version`'s composite FK
@@ -357,7 +357,7 @@ async fn mark(pool: &PgPool, chunks: &[i64]) -> sqlx::Result<()> {
 /// The chunks a purge just unreferenced (once committed): those no version
 /// uses any more are marked now, and the GC started to delete them, so the
 /// space comes back at once rather than after the grace period, which is for
-/// uploads in progress (decisions.md, Garbage collection). Marked, a chunk is
+/// uploads in progress (wiki: Upload flow, Garbage collection). Marked, a chunk is
 /// still counted until its object is deleted. A chunk an upload had matched
 /// meanwhile is refused at its commit (`chunk_missing`), and uploaded again.
 /// A chunk whose upload URL is still valid (uploaded within its lifetime) keeps

@@ -1,4 +1,4 @@
-//! The upgrade test (decisions.md, Schema and migrations): every release
+//! The upgrade test (wiki: Architecture, Schema and migrations): every release
 //! leaves a dump of a server filled by its own code in `tests/upgrade/<version>/`
 //! (`dump.sql`, the filesystem storage's `files/`, the keys, `manifest.json`).
 //! `every_dump_upgrades` restores each one, starts today's server on it (its

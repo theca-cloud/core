@@ -2,8 +2,8 @@
 //! so it works for password, TOTP and OIDC accounts alike and never sees a
 //! password. The device starts a flow and polls; the account approves it on
 //! the web app's `/connect/<flow>` from a full session; the poll then returns
-//! an app password for the whole account, once (docs/decisions.md,
-//! Authentication).
+//! an app password for the whole account, once (wiki: Accounts
+//! and access, App passwords and devices).
 
 use axum::extract::{Path, State};
 use axum::http::StatusCode;

@@ -575,7 +575,7 @@ pub struct NewAppPassword {
     pub app_password: AppPassword,
 }
 
-/// Start a device's login through the browser (docs/decisions.md, Authentication).
+/// Start a device's login through the browser (wiki: Accounts and access, App passwords and devices).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct StartLoginFlow {

@@ -1,5 +1,5 @@
 //! Authentication primitives: password hashing, opaque tokens.
-//! See docs/decisions.md, Authentication.
+//! See wiki: Accounts and access, Authentication.
 
 use std::time::Duration;
 
