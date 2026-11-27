@@ -1,4 +1,4 @@
-//! The event feed (docs/decisions.md, Sync; sprint 08): every change writes
+//! The event feed (wiki: Event feed; sprint 08): every change writes
 //! its event, numbered per library in commit order; `POST /events` streams
 //! them collapsed and resolved, follows access, and ends when its credential
 //! falls; a client applying the feed ends with the server's tree. Account 1

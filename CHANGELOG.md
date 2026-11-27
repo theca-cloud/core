@@ -1,6 +1,20 @@
 # Changelog
 
 Every release of `core`: the server, `@theca/client`, `openapi.json`.
+## [1.7.0] - 2026-11-27
+
+### Features
+
+- **stats**: An instance checks for updates and, if its admin allows, sends rounded usage statistics
+
+### Fixes
+
+- **deps**: Lettre 0.11.24 and url 2.5.9 for their advisories
+
+### Documentation
+
+- Cite the wiki instead of the docs repo's files
+
 ## [1.6.2] - 2026-11-11
 
 ### Fixes

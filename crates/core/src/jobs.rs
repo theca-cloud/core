@@ -1,5 +1,5 @@
 //! Background jobs: one runner for every job, looping "wait, run", each run
-//! recorded in `job_run`. See docs/decisions.md, Background jobs.
+//! recorded in `job_run`. See wiki: Server, Background jobs.
 //!
 //! - The wait comes from the last finished run (interrupted runs don't count),
 //!   so restarts neither starve a job nor delay the resumption of a run a
@@ -17,6 +17,7 @@ use tokio::sync::watch;
 use uuid::Uuid;
 
 use crate::api::AppState;
+use crate::db;
 use crate::settings::Settings;
 use crate::storage::{BackendError, chunk_of};
 
@@ -33,6 +34,10 @@ pub enum Job {
     OrphanCheck,
     /// Sends the queued emails.
     EmailSend,
+    /// Asks the collector whether a newer CE is out (and counts this instance).
+    UpdateCheck,
+    /// Sends the daily usage report, while the usage statistics are on.
+    UsageReport,
 }
 
 const HOUR: Duration = Duration::from_secs(3600);
@@ -41,12 +46,14 @@ const HOUR: Duration = Duration::from_secs(3600);
 const BATCH: i64 = 1000;
 
 impl Job {
-    pub const ALL: [Job; 5] = [
+    pub const ALL: [Job; 7] = [
         Job::ChunkGc,
         Job::TrashPurge,
         Job::Cleanup,
         Job::OrphanCheck,
         Job::EmailSend,
+        Job::UpdateCheck,
+        Job::UsageReport,
     ];
 
     pub fn name(self) -> &'static str {
@@ -56,6 +63,8 @@ impl Job {
             Job::Cleanup => "cleanup",
             Job::OrphanCheck => "orphan_check",
             Job::EmailSend => "email_send",
+            Job::UpdateCheck => "update_check",
+            Job::UsageReport => "usage_report",
         }
     }
 
@@ -77,6 +86,8 @@ impl Job {
             Job::ChunkGc | Job::TrashPurge | Job::Cleanup => HOUR,
             Job::OrphanCheck => 6 * HOUR,
             Job::EmailSend => Duration::from_secs(600),
+            Job::UpdateCheck => Duration::from_secs(30),
+            Job::UsageReport => Duration::from_secs(60),
         }
     }
 
@@ -88,6 +99,8 @@ impl Job {
             Job::Cleanup => cleanup(state).await,
             Job::OrphanCheck => orphan_check(state).await,
             Job::EmailSend => crate::email::send_due(state).await,
+            Job::UpdateCheck => update_check(state).await,
+            Job::UsageReport => usage_report(state).await,
         }
     }
 }
@@ -123,6 +136,14 @@ pub fn spawn_all(state: AppState, shutdown: watch::Receiver<bool>) -> tokio::tas
 }
 
 async fn run_forever(state: AppState, job: Job, mut shutdown: watch::Receiver<bool>) {
+    // A fresh instance has nothing to do yet, and must tell nobody anything before its
+    // admin has chosen (the setup's statistics choices): the jobs start once it is set up.
+    while state.setup.is_pending() {
+        tokio::select! {
+            () = tokio::time::sleep(Duration::from_secs(1)) => {}
+            _ = shutdown.changed() => return,
+        }
+    }
     let mut settings = state.settings.subscribe();
     loop {
         let interval = job.interval(&state.settings.get());
@@ -260,7 +281,7 @@ fn panic_message(payload: Box<dyn std::any::Any + Send>) -> String {
 
 /// Chunks no version references, untouched for the grace period, whose upload
 /// URL has expired, plus tombstoned ones (a cancel, or an interrupted run).
-/// Three steps (docs/decisions.md, Garbage collection): mark `deleting_at`,
+/// Three steps (wiki: Upload flow, Garbage collection): mark `deleting_at`,
 /// delete the object, delete the row.
 ///
 /// Marking flips the generated `ready`, which `chunk_in_version`'s composite FK
@@ -357,7 +378,7 @@ async fn mark(pool: &PgPool, chunks: &[i64]) -> sqlx::Result<()> {
 /// The chunks a purge just unreferenced (once committed): those no version
 /// uses any more are marked now, and the GC started to delete them, so the
 /// space comes back at once rather than after the grace period, which is for
-/// uploads in progress (decisions.md, Garbage collection). Marked, a chunk is
+/// uploads in progress (wiki: Upload flow, Garbage collection). Marked, a chunk is
 /// still counted until its object is deleted. A chunk an upload had matched
 /// meanwhile is refused at its commit (`chunk_missing`), and uploaded again.
 /// A chunk whose upload URL is still valid (uploaded within its lifetime) keeps
@@ -441,6 +462,56 @@ async fn trash_purge(state: &AppState) -> Result<i64, JobError> {
             purged += 1;
         }
     }
+}
+
+/// The daily update check: asks the collector whether a newer CE is out (which counts
+/// this instance as active, with no id: only the version, the system and the first-check
+/// flags go) and keeps its answer for the admin pages. With the setting off nothing is
+/// sent. A collector that doesn't answer fails the run (its error says why) and leaves
+/// the last answer as it was; the instance goes on.
+async fn update_check(state: &AppState) -> Result<i64, JobError> {
+    if !state.settings.get().update_check {
+        return Ok(0);
+    }
+    let firsts = db::update_check::firsts(&state.pool).await?;
+    let answer = state
+        .stats
+        .check(&firsts)
+        .await
+        .map_err(|e| JobError::Other(e.to_string()))?;
+    db::update_check::record(&state.pool, answer.latest.as_deref(), &answer.url).await?;
+    Ok(1)
+}
+
+/// The usage report, while the usage statistics are on (the setting, unless
+/// `USAGE_STATISTICS=off`): its id is made at the first run and nothing is sent for 24
+/// hours, then the rounded numbers of `db::usage` go once per run. A failed send is not
+/// recorded: the next run sends again. Off, nothing is sent (turning it off already
+/// erased the id: `stats::forget`). Returns 1 when a report was taken.
+async fn usage_report(state: &AppState) -> Result<i64, JobError> {
+    let statistics_on =
+        || !state.stats.usage_statistics_off && state.settings.get().usage_statistics;
+    if !statistics_on() {
+        return Ok(0);
+    }
+    // Held until the report is taken: an erasure waits for it (`stats::forget`). The
+    // setting is read again, since it may have been turned off while this waited.
+    let _lock = db::installation::lock(&state.pool).await?;
+    if !statistics_on() {
+        return Ok(0);
+    }
+    let installation = db::installation::ensure(&state.pool).await?;
+    if !installation.old_enough {
+        return Ok(0);
+    }
+    let counts = db::usage::counts(&state.pool).await?;
+    state
+        .stats
+        .report(installation.uuid, counts)
+        .await
+        .map_err(|e| JobError::Other(e.to_string()))?;
+    db::installation::reported(&state.pool).await?;
+    Ok(1)
 }
 
 /// Revoked tokens and expired sessions, expired login flows, job history and emails older than 30

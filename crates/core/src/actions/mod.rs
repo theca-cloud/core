@@ -1,6 +1,6 @@
 //! Every change to files, libraries and library access, one function per
-//! change, shared by the API, WebDAV and the jobs (docs/decisions.md, Sync;
-//! Plugins). Callers resolve the nodes (by uuid, or by path) and map
+//! change, shared by the API, WebDAV and the jobs (wiki: Event feed,
+//! Events; Architecture, Plugins). Callers resolve the nodes (by uuid, or by path) and map
 //! [`FileError`] to their protocol; they never write through `db::*`
 //! themselves. Each change records its events in [`Changes`], and [`commit`]
 //! writes them, commits, and wakes the event feed's streams.

@@ -74,7 +74,7 @@ pub async fn purge(state: &AppState, library: &Access) -> Result<(), FileError> 
 }
 
 /// The trash retention's purge of a library (a job: the chunks wait for the
-/// GC's grace, as decisions.md says).
+/// GC's grace; wiki: Upload flow, Garbage collection).
 pub async fn purge_expired(state: &AppState, library: i64) -> sqlx::Result<()> {
     purge_library(state, library, None).await.map(|_| ())
 }

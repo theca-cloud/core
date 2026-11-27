@@ -575,7 +575,7 @@ pub struct NewAppPassword {
     pub app_password: AppPassword,
 }
 
-/// Start a device's login through the browser (docs/decisions.md, Authentication).
+/// Start a device's login through the browser (wiki: Accounts and access, App passwords and devices).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct StartLoginFlow {
@@ -697,6 +697,13 @@ pub struct Setup {
     /// One or more storages, shared by the instance. The first one is the
     /// default (new libraries go there).
     pub storages: Vec<NewStorage>,
+    /// Send the project the daily usage report (`usage_statistics`). Missing (an older
+    /// web app): on, and the admins are told about it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub usage_statistics: Option<bool>,
+    /// Ask the project once a day whether a newer CE is out (`update_check`). Missing: on.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub update_check: Option<bool>,
 }
 
 /// A storage backend. Credentials are paths to files on the server, never values.
@@ -1209,6 +1216,26 @@ pub struct SettingInfo {
     pub default: String,
     /// What it does.
     pub description: String,
+    /// Why it can't be changed here, when the server's operator fixed it (an
+    /// environment variable): a change is refused.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub locked: Option<String>,
+}
+
+/// What the instance's daily update check learned (admin).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct UpdateInfo {
+    /// The version this instance reports: the CE's when it is one, else the server's own.
+    pub current: String,
+    /// The newest CE the collector knows (none before its first answer).
+    pub latest: Option<String>,
+    /// Where to read about it.
+    pub url: Option<String>,
+    /// When the collector last answered.
+    pub checked_at: Option<DateTime<Utc>>,
+    /// The collector the check goes to, when it is not the project's own (`STATS_URL`).
+    pub target: Option<String>,
 }
 
 /// An organization, for the instance admin.

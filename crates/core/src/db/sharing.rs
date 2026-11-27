@@ -1,5 +1,6 @@
 //! What an organization's owner manages: its libraries' members and its dedup
-//! namespaces (decisions.md, Authorization and Trust boundary).
+//! namespaces (wiki: Accounts and access, Authorization;
+//! Chunks and dedup, Trust boundary).
 
 use sqlx::{PgConnection, PgPool};
 use theca_common::api;

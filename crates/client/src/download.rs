@@ -49,7 +49,7 @@ pub struct DownloadOptions {
 impl Default for DownloadOptions {
     fn default() -> Self {
         Self {
-            // Measured (the CLI's roadmap/07): 16 at once, 30 % faster than 8;
+            // Measured in the archived `cli` repo: 16 at once, 30 % faster than 8;
             // a browser tab keeps 4 (memory), as for uploads.
             parallel: if cfg!(target_arch = "wasm32") { 4 } else { 16 },
             verify: true,

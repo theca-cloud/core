@@ -186,6 +186,22 @@ pub async fn run(
         storages.push((storage.name.trim().to_owned(), implementation, details));
     }
 
+    // What the admin chose about the project's statistics is stored with them, and a
+    // choice made is a notice seen. A request without the fields (an older web app)
+    // chooses nothing: both stay on, and the admins are told.
+    let mut settings = Vec::new();
+    for (key, choice) in [
+        ("usage_statistics", req.usage_statistics),
+        ("update_check", req.update_check),
+    ] {
+        if let Some(on) = choice {
+            settings.push((key, if on { "true" } else { "false" }));
+        }
+    }
+    if !settings.is_empty() {
+        settings.push(("statistics_notice_seen", "true"));
+    }
+
     let hash = hash_password(&req.admin_password);
     let (pk, account) = db::setup::run(
         &state.pool,
@@ -193,6 +209,7 @@ pub async fn run(
         &hash,
         req.organization.trim(),
         &storages,
+        &settings,
     )
     .await
     .map_err(|e| match e {
@@ -202,6 +219,12 @@ pub async fn run(
         }
         SetupError::Db(e) => e.into(),
     })?;
+    // The settings the setup stored apply now, not at the next start.
+    state.settings.set(
+        crate::settings::Settings::load(&state.pool)
+            .await
+            .map_err(HttpError::internal)?,
+    );
     state.setup.pending.store(false, Ordering::Release);
     tracing::info!(%account, "instance set up");
 

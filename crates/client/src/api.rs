@@ -129,6 +129,10 @@ pub struct Client {
     /// `Bearer` token (an app password or a session); `None` in the browser,
     /// where the session cookie goes along by itself.
     token: Option<String>,
+    /// The `User-Agent` of every request, if the app that embeds the engine gave
+    /// one (the browser owns its own).
+    #[cfg(not(target_arch = "wasm32"))]
+    user_agent: Option<String>,
 }
 
 impl Client {
@@ -149,7 +153,25 @@ impl Client {
             sending: builder().build()?,
             base: base.trim_end_matches('/').to_owned(),
             token: None,
+            #[cfg(not(target_arch = "wasm32"))]
+            user_agent: None,
         })
+    }
+
+    /// Tells the server what is calling it: every request carries
+    /// `User-Agent: <product>/<version> (<os>; <arch>)`, e.g. `theca-computer/1.5.0
+    /// (linux; x86_64)`. The server counts its clients by it (an app password used
+    /// with `theca-computer/` or `theca-mobile/` is that kind of client); `version`
+    /// is the embedding app's own, not this crate's. Not in the browser, which owns
+    /// its `User-Agent`.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn with_user_agent(mut self, product: &str, version: &str) -> Self {
+        self.user_agent = Some(format!(
+            "{product}/{version} ({}; {})",
+            std::env::consts::OS,
+            std::env::consts::ARCH
+        ));
+        self
     }
 
     /// Authenticates with a token (an app password, or a session's).
@@ -176,6 +198,11 @@ impl Client {
         let request = http.request(method, format!("{}{path}", self.base));
         #[cfg(target_arch = "wasm32")]
         let request = request.fetch_credentials_include();
+        #[cfg(not(target_arch = "wasm32"))]
+        let request = match &self.user_agent {
+            Some(user_agent) => request.header(reqwest::header::USER_AGENT, user_agent),
+            None => request,
+        };
         match &self.token {
             Some(token) => request.bearer_auth(token),
             None => request,
@@ -796,6 +823,8 @@ mod tests {
     /// presigned storage URL's is its signature.
     #[tokio::test]
     async fn a_network_error_has_no_query() {
+        // Not every test builds a `Client` first, which is what installs the provider.
+        let _ = rustls::crypto::ring::default_provider().install_default();
         // A port nothing listens on.
         let free = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let url = format!(
@@ -834,6 +863,66 @@ mod tests {
             started.elapsed() >= READ_TIMEOUT,
             "the read timed out, not the connection"
         );
+    }
+
+    /// The request line and headers a server on a free port receives for `send`
+    /// (the engine's request, whichever of its two HTTP clients makes it).
+    async fn received(send: impl FnOnce(&str) -> reqwest::RequestBuilder) -> String {
+        use std::io::{Read, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        let server = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut head = Vec::new();
+            let mut byte = [0u8; 1];
+            while !head.ends_with(b"\r\n\r\n") {
+                stream.read_exact(&mut byte).unwrap();
+                head.push(byte[0]);
+            }
+            stream
+                .write_all(b"HTTP/1.1 200 OK\r\ncontent-length: 2\r\nconnection: close\r\n\r\n{}")
+                .unwrap();
+            String::from_utf8(head).unwrap()
+        });
+        let _ = send(&url).send().await;
+        server.join().unwrap().to_lowercase()
+    }
+
+    /// An app tells the server what it is: `User-Agent: <product>/<version> (<os>; <arch>)`
+    /// on every request of the engine, on both its HTTP clients; none, if it didn't.
+    #[tokio::test]
+    async fn the_engine_names_its_app_to_the_server() {
+        let expected = format!(
+            "user-agent: theca-computer/1.5.0 ({}; {})\r\n",
+            std::env::consts::OS,
+            std::env::consts::ARCH
+        );
+        let named = |url: &str| {
+            Client::new(url)
+                .unwrap()
+                .with_user_agent("theca-computer", "1.5.0")
+        };
+        assert!(
+            received(|url| named(url).request(Method::GET, "/api/version"))
+                .await
+                .contains(&expected)
+        );
+        assert!(
+            received(|url| {
+                let client = named(url);
+                client.request_on(&client.sending, Method::GET, "/chunk")
+            })
+            .await
+            .contains(&expected)
+        );
+        // An app that didn't say who it is sends no `User-Agent` at all.
+        let anonymous = received(|url| {
+            Client::new(url)
+                .unwrap()
+                .request(Method::GET, "/api/version")
+        })
+        .await;
+        assert!(!anonymous.contains("user-agent:"), "{anonymous}");
     }
 
     #[tokio::test]

@@ -72,8 +72,8 @@ last_release() {
     fi
 }
 
-# Released migrations are never edited nor deleted (decisions.md, Schema and
-# migrations): data already depends on them. Against the working tree, so an
+# Released migrations are never edited nor deleted (wiki: Architecture,
+# Schema and migrations): data already depends on them. Against the working tree, so an
 # uncommitted edit fails too; renames count as a deletion.
 migration_guard() {
     last=$(last_release) || return 0
@@ -98,7 +98,7 @@ api_compatibility() {
     }
     case "$last" in
     v0.* | 0.*)
-        # Beta (decisions.md, Versions): the API may still break until 1.0.
+        # Beta (wiki: Releases, Branches and versions): the API may still break until 1.0.
         echo "last release $last is beta (0.x): breaking API changes allowed until 1.0"
         return
         ;;
@@ -110,15 +110,19 @@ api_compatibility() {
 if [ "$step" = all ] || [ "$step" = lint ]; then
     database
     cargo fmt --all --check
-    cargo sqlx prepare --workspace --check -- --all-targets
-    cargo clippy --workspace --all-targets -- -D warnings
+    # The lib and the binaries only: `--all-targets` would compile the dev-dependency
+    # theca-stats, whose own query macros run against its schema, not this database.
+    cargo sqlx prepare --workspace --check -- --lib --bins
+    # Offline: theca-stats (a dev-dependency) carries its own .sqlx, and its query macros
+    # must not run against this database.
+    SQLX_OFFLINE=true cargo clippy --workspace --all-targets -- -D warnings
     migration_guard
     api_compatibility
 fi
 if [ "$step" = all ] || [ "$step" = test ]; then
     database
     s3
-    cargo test --workspace
+    SQLX_OFFLINE=true cargo test --workspace
 fi
 if [ "$step" = all ] || [ "$step" = wasm ]; then
     cargo build -p theca-common -p theca-client -p theca-password --target wasm32-unknown-unknown

@@ -74,7 +74,7 @@ pub async fn create_folders(
 /// Where a file commit goes.
 pub use db::file::Target as CommitTarget;
 
-/// Commits chunks as a new file or a new version (decisions.md, Upload flow).
+/// Commits chunks as a new file or a new version (wiki: Upload flow).
 pub async fn commit_file(
     state: &AppState,
     access: &Access,
@@ -104,8 +104,8 @@ pub async fn commit_file(
 }
 
 /// Renames and/or moves a node (into any library of the same organization).
-/// `replace`: a file onto a file of that name merges into it (decisions.md,
-/// Moves and copies). Returns the node it now is.
+/// `replace`: a file onto a file of that name merges into it (wiki: Files
+/// and names, Moves and copies). Returns the node it now is.
 pub async fn rename_move(
     state: &AppState,
     node: &NodeAccess,

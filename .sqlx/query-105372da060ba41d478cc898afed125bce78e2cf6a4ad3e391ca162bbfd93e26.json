@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE installation SET last_report_at = now()",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "105372da060ba41d478cc898afed125bce78e2cf6a4ad3e391ca162bbfd93e26"
+}

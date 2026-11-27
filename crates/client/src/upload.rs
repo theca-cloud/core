@@ -1,4 +1,4 @@
-//! Uploads: the protocol of docs/decisions.md (Upload flow), once for every
+//! Uploads: the protocol (wiki: Upload flow), once for every
 //! client, as a staged engine. Files are submitted; the engine schedules
 //! everything, across files and chunks:
 //!
@@ -68,7 +68,7 @@ pub struct UploadOptions {
 impl Default for UploadOptions {
     fn default() -> Self {
         Self {
-            // Measured (the CLI's roadmap/07): 16 at once is 3× faster than 4
+            // Measured in the archived `cli` repo: 16 at once is 3× faster than 4
             // at 20 ms; a browser tab keeps 4 (memory).
             parallel: if cfg!(target_arch = "wasm32") { 4 } else { 16 },
             window: None,

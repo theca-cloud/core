@@ -1,7 +1,7 @@
 //! Deleting organizations and accounts (GDPR erasure: immediate hard deletion).
 //!
 //! An organization's data goes at once; its chunks are tombstoned for the GC
-//! (rows outlive their objects: decisions.md, Garbage collection), so the
+//! (rows outlive their objects; wiki: Upload flow, Garbage collection), so the
 //! organization row stays, marked deleted and ownerless, until the cleanup
 //! job finds it without chunks.
 

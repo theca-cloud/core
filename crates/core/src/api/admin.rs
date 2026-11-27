@@ -22,6 +22,7 @@ pub fn router() -> Router<AppState> {
         .route("/admin/jobs", get(jobs))
         .route("/admin/jobs/{job}/run", post(run_job))
         .route("/admin/settings", get(settings).patch(change_settings))
+        .route("/admin/update", get(update))
         .route("/admin/smtp/test", post(smtp_test))
         .route("/admin/smtp/send-test", post(smtp_send_test))
         .route("/admin/storages/test", post(storage_test))
@@ -124,6 +125,25 @@ pub async fn run_job(
     Ok((StatusCode::ACCEPTED, Json(started)))
 }
 
+/// What the daily update check learned: the newest CE and when the collector said so
+/// (none before its first answer), what this instance reports itself as, and the
+/// collector when it isn't the project's own.
+#[utoipa::path(get, path = "/api/v1/admin/update", operation_id = "admin_update", responses((status = 200, body = api::UpdateInfo)))]
+pub async fn update(
+    State(state): State<AppState>,
+    account: CurrentAccount,
+) -> Result<Json<api::UpdateInfo>, HttpError> {
+    require_admin(&state, &account, false).await?;
+    let last = db::update_check::last(&state.pool).await?;
+    Ok(Json(api::UpdateInfo {
+        current: state.stats.version.clone(),
+        latest: last.as_ref().and_then(|l| l.latest.clone()),
+        url: last.as_ref().and_then(|l| l.url.clone()),
+        checked_at: last.map(|l| l.checked_at),
+        target: (!state.stats.is_default()).then(|| state.stats.url.clone()),
+    }))
+}
+
 /// Every setting: its stored value (or none: the default), default, description.
 #[utoipa::path(get, path = "/api/v1/admin/settings", responses((status = 200, body = Vec<api::SettingInfo>)))]
 pub async fn settings(
@@ -146,6 +166,7 @@ async fn setting_list(state: &AppState) -> Result<Json<Vec<api::SettingInfo>>, H
                 value: stored.get(d.key).cloned(),
                 default: d.default.to_owned(),
                 description: d.description.to_owned(),
+                locked: state.stats.locked(d.key).map(str::to_owned),
             })
             .collect(),
     ))
@@ -155,7 +176,7 @@ async fn setting_list(state: &AppState) -> Result<Json<Vec<api::SettingInfo>>, H
 /// validated as a whole, then applied at once (no restart).
 #[utoipa::path(patch, path = "/api/v1/admin/settings", request_body = BTreeMap<String, Option<String>>, responses(
     (status = 200, body = Vec<api::SettingInfo>),
-    (status = 400, description = "`unknown_setting`, `invalid_setting`", body = api::ApiError),
+    (status = 400, description = "`unknown_setting`, `invalid_setting`, `setting_locked`", body = api::ApiError),
 ))]
 pub async fn change_settings(
     State(state): State<AppState>,
@@ -171,6 +192,12 @@ pub async fn change_settings(
             return Err(HttpError::bad_request(
                 "unknown_setting",
                 format!("no setting {key:?}"),
+            ));
+        }
+        if let Some(why) = state.stats.locked(key) {
+            return Err(HttpError::bad_request(
+                "setting_locked",
+                format!("{key}: {}", why.to_lowercase()),
             ));
         }
         match value {
@@ -194,8 +221,13 @@ pub async fn change_settings(
         };
     }
     tx.commit().await?;
+    let statistics_off = !parsed.usage_statistics;
     state.settings.set(parsed);
     tracing::info!(account = %account.account_uuid, keys = ?changes.keys().collect::<Vec<_>>(), "settings changed");
+    if statistics_off && changes.contains_key("usage_statistics") {
+        // Erased once: the id goes now, and the collector is asked in the background.
+        crate::stats::forget(&state).await?;
+    }
     setting_list(&state).await
 }
 

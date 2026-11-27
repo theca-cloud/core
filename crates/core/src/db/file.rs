@@ -166,8 +166,8 @@ pub async fn commit(
     }
     let pks: Vec<i64> = chunks.iter().map(|u| found[u]).collect();
 
-    // Content a version already has changes nothing (decisions.md,
-    // Conflicts): the current one's (a folder uploaded again, a file only
+    // Content a version already has changes nothing (wiki: Files
+    // and names, Conflicts): the current one's (a folder uploaded again, a file only
     // touched, a sync client re-uploading what it downloaded before a crash:
     // a fork would bury a newer version), or the base's while a newer one is
     // current (a stale copy only touched: the newer stays current, and the

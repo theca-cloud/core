@@ -1,6 +1,6 @@
 //! What an organization's owner manages, from a full session: its libraries'
-//! members and its dedup namespaces (decisions.md, Authorization and Trust
-//! boundary).
+//! members and its dedup namespaces (wiki: Accounts and access,
+//! Authorization; Chunks and dedup, Trust boundary).
 
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
@@ -231,7 +231,7 @@ pub async fn delete_namespace(
 /// Put one of the organization's libraries in the namespace (the owner):
 /// from now on, it dedups with the namespace's other libraries, both ways.
 /// Every member of each can then probe the others' content: a security
-/// decision (decisions.md, Trust boundary).
+/// decision (wiki: Chunks and dedup, Trust boundary).
 #[utoipa::path(put, path = "/api/v1/namespaces/{id}/libraries/{library}", params(("id" = Uuid, Path), ("library" = Uuid, Path)), responses(
     (status = 200, body = api::Namespace),
     (status = 404, body = api::ApiError),

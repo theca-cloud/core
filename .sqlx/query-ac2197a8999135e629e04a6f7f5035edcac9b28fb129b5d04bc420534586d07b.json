@@ -1,0 +1,20 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT concat(\n               CASE WHEN c.checked_at IS NULL OR date_trunc('day', c.checked_at AT TIME ZONE 'UTC')\n                         < date_trunc('day', now() AT TIME ZONE 'UTC') THEN 'd' END,\n               CASE WHEN c.checked_at IS NULL OR date_trunc('week', c.checked_at AT TIME ZONE 'UTC')\n                         < date_trunc('week', now() AT TIME ZONE 'UTC') THEN 'w' END,\n               CASE WHEN c.checked_at IS NULL OR date_trunc('month', c.checked_at AT TIME ZONE 'UTC')\n                         < date_trunc('month', now() AT TIME ZONE 'UTC') THEN 'm' END\n           ) AS \"firsts!\"\n           FROM (SELECT 1) AS one LEFT JOIN update_check c ON true",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "firsts!",
+        "type_info": "Text"
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "ac2197a8999135e629e04a6f7f5035edcac9b28fb129b5d04bc420534586d07b"
+}

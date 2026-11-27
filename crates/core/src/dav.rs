@@ -659,7 +659,7 @@ impl GuardedFileSystem<Who> for Fs {
     }
 
     // Dead properties are accepted (clients set them, e.g. Windows timestamps)
-    // but not stored: per-node properties are a later feature (features.md).
+    // but not stored: per-node properties are a later feature (roadmap, Per node properties).
     fn have_props<'a>(
         &'a self,
         _path: &'a DavPath,

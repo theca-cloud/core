@@ -1,5 +1,5 @@
-//! `POST /events`: the event feed as Server-Sent Events (docs/decisions.md,
-//! Sync). The stream's life is `crate::events::run`.
+//! `POST /events`: the event feed as Server-Sent Events (wiki: Event
+//! feed, The stream). The stream's life is `crate::events::run`.
 
 use axum::Router;
 use axum::http::header;

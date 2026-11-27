@@ -14,7 +14,11 @@ use tower::ServiceExt;
 const TOKEN: &str = "0123456789abcdef0123456789abcdef";
 
 async fn app(pool: &PgPool, token: Option<&str>) -> Router {
-    router(AppState {
+    router(state(pool, token).await)
+}
+
+async fn state(pool: &PgPool, token: Option<&str>) -> AppState {
+    AppState {
         pool: pool.clone(),
         settings: theca_core::settings::LiveSettings::new(Settings::load(pool).await.unwrap()),
         signer: UrlSigner::new([9; 32], "http://test"),
@@ -24,7 +28,8 @@ async fn app(pool: &PgPool, token: Option<&str>) -> Router {
         limits: Default::default(),
         proxies: Default::default(),
         events: theca_core::events::Registry::new(theca_core::events::INTERVAL),
-    })
+        stats: theca_core::stats::Stats::new(theca_core::stats::DEFAULT_URL, None).unwrap(),
+    }
 }
 
 /// `(status, body, Cookie header from Set-Cookie)`.
@@ -87,6 +92,74 @@ async fn setup(app: &Router, token: Option<&str>, body: Value) -> (StatusCode, V
 
 async fn is_fresh(pool: &PgPool) -> bool {
     theca_core::db::setup::is_fresh(pool).await.unwrap()
+}
+
+/// The statistics' stored values after a setup, by key (the three settings it may write).
+async fn statistics_settings(pool: &PgPool) -> Vec<(String, String)> {
+    sqlx::query_as(
+        "SELECT key, value FROM setting
+         WHERE key IN ('usage_statistics', 'update_check', 'statistics_notice_seen')
+         ORDER BY key",
+    )
+    .fetch_all(pool)
+    .await
+    .unwrap()
+}
+
+/// The admin's choices at the setup are stored with it and apply at once (no restart),
+/// and a choice made is a notice seen.
+#[sqlx::test]
+async fn the_setup_stores_the_statistics_choices(pool: PgPool) {
+    let state = state(&pool, None).await;
+    let app = router(state.clone());
+    let dir = tempfile::tempdir().unwrap();
+    let mut body = setup_body(json!([filesystem("Main", &dir)]));
+    body["usage_statistics"] = json!(false);
+    body["update_check"] = json!(false);
+    let (status, me, _) = setup(&app, None, body).await;
+    assert_eq!(status, StatusCode::OK, "{me}");
+    assert_eq!(
+        statistics_settings(&pool).await,
+        [
+            ("statistics_notice_seen".into(), "true".into()),
+            ("update_check".into(), "false".into()),
+            ("usage_statistics".into(), "false".into()),
+        ]
+    );
+    let live = state.settings.get();
+    assert!(!live.usage_statistics && !live.update_check && live.statistics_notice_seen);
+}
+
+/// A request without the choices (an older web app) chooses nothing: both stay on, and
+/// the notice stays to be seen.
+#[sqlx::test]
+async fn the_setup_without_choices_leaves_the_statistics_on_and_the_notice_unseen(pool: PgPool) {
+    let state = state(&pool, None).await;
+    let app = router(state.clone());
+    let dir = tempfile::tempdir().unwrap();
+    let (status, me, _) = setup(&app, None, setup_body(json!([filesystem("Main", &dir)]))).await;
+    assert_eq!(status, StatusCode::OK, "{me}");
+    assert!(statistics_settings(&pool).await.is_empty());
+    let live = state.settings.get();
+    assert!(live.usage_statistics && live.update_check && !live.statistics_notice_seen);
+}
+
+/// One choice made: the other is the default, and the notice is seen all the same.
+#[sqlx::test]
+async fn the_setup_with_one_choice_keeps_the_other_on(pool: PgPool) {
+    let app = app(&pool, None).await;
+    let dir = tempfile::tempdir().unwrap();
+    let mut body = setup_body(json!([filesystem("Main", &dir)]));
+    body["usage_statistics"] = json!(true);
+    let (status, me, _) = setup(&app, None, body).await;
+    assert_eq!(status, StatusCode::OK, "{me}");
+    assert_eq!(
+        statistics_settings(&pool).await,
+        [
+            ("statistics_notice_seen".into(), "true".into()),
+            ("usage_statistics".into(), "true".into()),
+        ]
+    );
 }
 
 #[sqlx::test]

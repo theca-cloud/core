@@ -9,11 +9,14 @@ pub mod deletion;
 pub mod file;
 pub mod flow;
 pub mod identity;
+pub mod installation;
 pub mod library;
 pub mod node;
 pub mod organization;
 pub mod setup;
 pub mod sharing;
+pub mod update_check;
+pub mod usage;
 
 use sqlx::PgPool;
 use sqlx::postgres::PgPoolOptions;

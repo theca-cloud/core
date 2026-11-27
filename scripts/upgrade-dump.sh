@@ -1,6 +1,6 @@
 #!/usr/bin/env sh
 # Writes the upgrade test's dump of this tree's release into
-# crates/core/tests/upgrade/<version>/ (decisions.md, Schema and migrations):
+# crates/core/tests/upgrade/<version>/ (wiki: Architecture, Schema and migrations):
 # a fresh server filled through the API by the `fill` test, then its database
 # dumped. scripts/release.sh runs it before the version commit.
 #   scripts/upgrade-dump.sh 1.2.3

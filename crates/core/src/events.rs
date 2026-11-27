@@ -1,4 +1,4 @@
-//! The event feed (docs/decisions.md, Sync; ADR 0003): reading a credential's
+//! The event feed (wiki: Event feed; ADR 0003): reading a credential's
 //! events from its positions, collapsed and resolved to the current state, and
 //! the registry of open streams that [`crate::actions::commit`] wakes.
 
@@ -32,7 +32,7 @@ pub const INTERVAL: Duration = Duration::from_secs(30);
 const BATCH: i64 = 1000;
 
 /// The open streams, in the server process (one process per database:
-/// decisions.md, Architecture).
+/// wiki: Architecture, The server).
 pub struct Registry {
     streams: Mutex<HashMap<u64, Entry>>,
     next: AtomicU64,

@@ -1,5 +1,5 @@
 //! The engines' futures are `Send` natively, so clients can spawn them on a
-//! multi-threaded runtime (docs/decisions.md, Architecture). Checked at
+//! multi-threaded runtime (wiki: Architecture, One client engine). Checked at
 //! compile time: rustc can lose this through `join!` and closures ("not
 //! general enough") without any code saying so.
 

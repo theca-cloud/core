@@ -95,6 +95,11 @@ pub async fn authenticate(
             prefix,
             &hash,
             state.settings.get().session_lifetime(),
+            db::account::client_of_agent(
+                headers
+                    .get(header::USER_AGENT)
+                    .and_then(|v| v.to_str().ok()),
+            ),
         )
         .await
         {

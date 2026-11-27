@@ -377,7 +377,9 @@ async fn admin_api(pool: PgPool) {
             "trash_purge",
             "cleanup",
             "orphan_check",
-            "email_send"
+            "email_send",
+            "update_check",
+            "usage_report"
         ]
     );
 

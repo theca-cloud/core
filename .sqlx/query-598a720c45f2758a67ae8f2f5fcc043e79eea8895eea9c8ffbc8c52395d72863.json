@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT coalesce(client, 'other') AS \"kind!\", count(*) AS \"clients!\"\n           FROM token\n           WHERE usage IN ('session', 'app_password') AND revoked_at IS NULL\n             AND last_seen > now() - make_interval(secs => $1)\n           GROUP BY 1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "kind!",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 1,
+        "name": "clients!",
+        "type_info": "Int8"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Float8"
+      ]
+    },
+    "nullable": [
+      null,
+      null
+    ]
+  },
+  "hash": "598a720c45f2758a67ae8f2f5fcc043e79eea8895eea9c8ffbc8c52395d72863"
+}

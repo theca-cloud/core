@@ -27,7 +27,7 @@ cargo run -p theca-core        # run the server on :8080 (binary: theca-server)
 cargo run -p theca-core -- healthcheck   # probe /api/health, exit 0 or 1
 cargo test --workspace         # needs scripts/dev.sh (tests use the dev Postgres and Garage)
 UPDATE_OPENAPI=1 cargo test    # regenerate openapi.json after changing the API
-cargo sqlx prepare --workspace -- --all-targets   # refresh .sqlx/ after changing a query
+cargo sqlx prepare --workspace -- --lib --bins   # refresh .sqlx/ after changing a query
 sqlx database reset -y -f --source crates/core/migrations   # start the dev database over (released migrations are never edited: add one)
 scripts/ci.sh [lint|test|wasm|deny]   # every CI check natively, or one step
 scripts/ci-docker.sh           # the real Woodpecker pipeline, in Docker (needs woodpecker-cli)

@@ -1,5 +1,5 @@
 //! `/api/v1`: libraries, folders, and the upload/download protocol
-//! (see docs/decisions.md, Upload flow).
+//! (wiki: Upload flow).
 
 use axum::body::Bytes;
 use axum::extract::{DefaultBodyLimit, Path, Query, State};

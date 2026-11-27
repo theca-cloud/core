@@ -1,5 +1,5 @@
 //! TOTP (RFC 6238), the second factor of password logins, and recovery codes.
-//! See docs/decisions.md, Authentication.
+//! See wiki: Accounts and access, Secrets in the database and TOTP.
 
 use std::time::{SystemTime, UNIX_EPOCH};
 

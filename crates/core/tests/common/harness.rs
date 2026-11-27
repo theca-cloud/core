@@ -125,6 +125,7 @@ async fn state(pool: &PgPool) -> AppState {
         limits: Default::default(),
         proxies: Default::default(),
         events: theca_core::events::Registry::new(theca_core::events::INTERVAL),
+        stats: theca_core::stats::Stats::new(theca_core::stats::DEFAULT_URL, None).unwrap(),
     }
 }
 

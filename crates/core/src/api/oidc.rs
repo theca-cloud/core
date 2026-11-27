@@ -2,8 +2,8 @@
 //!
 //! The provider decides the session's scope: an instance-wide provider opens a
 //! full session, an organization's provider a session restricted to that
-//! organization (it could assert anyone's email: see docs/decisions.md,
-//! Authentication). The start and the callback are browser navigations: they
+//! organization (it could assert anyone's email; wiki: Accounts and
+//! access, OIDC). The start and the callback are browser navigations: they
 //! answer with redirects, to the web app (`/`, `/account` after a link, or
 //! `/login?error=...`).
 

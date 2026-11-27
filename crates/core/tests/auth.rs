@@ -70,6 +70,7 @@ async fn world(pool: PgPool) -> World {
             limits: Default::default(),
             proxies: Default::default(),
             events: theca_core::events::Registry::new(theca_core::events::INTERVAL),
+            stats: theca_core::stats::Stats::new(theca_core::stats::DEFAULT_URL, None).unwrap(),
         }),
         pool,
         organizations: [organizations[0], organizations[1]],
@@ -1706,5 +1707,234 @@ async fn an_app_password_logs_itself_out(pool: PgPool) {
             w.with("GET", "/api/v1/libraries", auth, None).await.status,
             expected
         );
+    }
+}
+
+// The kind of client of a token (`token.client`), counted by the instance's report.
+
+impl World {
+    /// `GET /api/v1/libraries` with a credential and a `User-Agent` (or none).
+    async fn get_as(&self, auth: (&str, &str), user_agent: Option<&str>) -> StatusCode {
+        let mut request = Request::builder()
+            .method("GET")
+            .uri("/api/v1/libraries")
+            .header(auth.0, auth.1);
+        if let Some(user_agent) = user_agent {
+            request = request.header("user-agent", user_agent);
+        }
+        self.send(request, None).await.status
+    }
+
+    /// The `client` of the tokens with this name (an app password's name, or
+    /// `session`).
+    async fn client_of(&self, name: &str) -> Option<String> {
+        sqlx::query_scalar(
+            "SELECT client FROM token WHERE name = $1 OR usage = $1 ORDER BY pk DESC LIMIT 1",
+        )
+        .bind(name)
+        .fetch_one(&self.pool)
+        .await
+        .unwrap()
+    }
+
+    /// Makes a token look last used `minutes` ago, so that its next use slides it.
+    async fn age_tokens(&self, minutes: i32) {
+        sqlx::query("UPDATE token SET last_seen = now() - make_interval(mins => $1)")
+            .bind(minutes)
+            .execute(&self.pool)
+            .await
+            .unwrap();
+    }
+}
+
+#[sqlx::test]
+async fn a_session_is_a_web_client_from_the_moment_it_opens(pool: PgPool) {
+    let w = world(pool).await;
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM token WHERE client IS NOT NULL")
+            .fetch_one(&w.pool)
+            .await
+            .unwrap(),
+        0
+    );
+    let login = w.login("a@x.ch", PASSWORD).await;
+    assert_eq!(login.status, StatusCode::OK);
+    // Opened a moment ago, so its `last_seen` doesn't slide for 5 minutes: the kind
+    // is written by the INSERT, whatever the browser says it is.
+    assert_eq!(w.client_of("session").await.as_deref(), Some("web"));
+}
+
+#[sqlx::test]
+async fn a_session_without_a_kind_gets_it_the_next_time_it_slides(pool: PgPool) {
+    // A session opened before the column existed.
+    let w = world(pool).await;
+    let session = w.login("a@x.ch", PASSWORD).await.session();
+    sqlx::query("UPDATE token SET client = NULL")
+        .execute(&w.pool)
+        .await
+        .unwrap();
+    assert_eq!(w.client_of("session").await, None);
+    w.age_tokens(10).await;
+    assert_eq!(
+        w.get_as(
+            ("cookie", session.as_str()),
+            Some("Mozilla/5.0 Firefox/150")
+        )
+        .await,
+        StatusCode::OK
+    );
+    assert_eq!(w.client_of("session").await.as_deref(), Some("web"));
+}
+
+#[sqlx::test]
+async fn an_app_password_is_the_kind_of_client_its_user_agent_says(pool: PgPool) {
+    let w = world(pool).await;
+    let session = w.login("a@x.ch", PASSWORD).await.session();
+    let a = ("cookie", session.as_str());
+    let mut passwords = Vec::new();
+    for name in ["computer", "mobile", "script", "silent", "impostor"] {
+        passwords.push((
+            name,
+            w.app_password(a, json!({ "name": name })).await.unwrap(),
+        ));
+    }
+    // Nothing is known of an app password that was never used.
+    for (name, _) in &passwords {
+        assert_eq!(w.client_of(name).await, None, "{name} before its first use");
+    }
+    let agents = [
+        Some("theca-computer/1.5.0 (linux; x86_64)"),
+        Some("theca-mobile/0.1.0 (ios; aarch64)"),
+        Some("curl/8.5.0"),
+        None,
+        // Only a prefix counts: this is a script that mentions the app.
+        Some("my-script (compatible; theca-computer/1.5.0)"),
+    ];
+    for ((_, bearer), agent) in passwords.iter().zip(agents) {
+        assert_eq!(
+            w.get_as(("authorization", bearer.as_str()), agent).await,
+            StatusCode::OK
+        );
+    }
+    let kinds: Vec<Option<String>> = {
+        let mut kinds = Vec::new();
+        for (name, _) in &passwords {
+            kinds.push(w.client_of(name).await);
+        }
+        kinds
+    };
+    assert_eq!(
+        kinds,
+        [
+            Some("computer".to_owned()),
+            Some("mobile".to_owned()),
+            None,
+            None,
+            None
+        ]
+    );
+}
+
+#[sqlx::test]
+async fn an_app_password_takes_the_kind_of_its_latest_use(pool: PgPool) {
+    let w = world(pool).await;
+    let session = w.login("a@x.ch", PASSWORD).await.session();
+    let bearer = w
+        .app_password(("cookie", session.as_str()), json!({ "name": "shared" }))
+        .await
+        .unwrap();
+    let auth = ("authorization", bearer.as_str());
+    for (agent, expected) in [
+        ("theca-computer/1.5.0 (linux; x86_64)", Some("computer")),
+        ("curl/8.5.0", None),
+        ("theca-mobile/0.1.0 (ios; aarch64)", Some("mobile")),
+    ] {
+        // It slides at most every 5 minutes: age it, then use it.
+        w.age_tokens(10).await;
+        assert_eq!(w.get_as(auth, Some(agent)).await, StatusCode::OK);
+        assert_eq!(w.client_of("shared").await.as_deref(), expected, "{agent}");
+    }
+    // Used again at once with another agent: the kind of the use that slid it stays.
+    assert_eq!(w.get_as(auth, Some("curl/8.5.0")).await, StatusCode::OK);
+    assert_eq!(w.client_of("shared").await.as_deref(), Some("mobile"));
+}
+
+#[sqlx::test]
+async fn the_clients_seen_are_counted_once_each_by_kind_within_the_window(pool: PgPool) {
+    let w = world(pool).await;
+    // (usage, client, days since last used, revoked)
+    let tokens = [
+        ("session", Some("web"), 0, false),
+        ("session", Some("web"), 10, false),
+        ("app_password", Some("computer"), 0, false),
+        ("app_password", Some("computer"), 40, false),
+        ("app_password", None, 0, false),
+        ("app_password", Some("mobile"), 0, true),
+    ];
+    for (usage, client, days, revoked) in tokens {
+        sqlx::query(
+            "INSERT INTO token (usage, resource, name, prefix, hash, client, last_seen, revoked_at, revocation_reason)
+             VALUES ($1, (SELECT uuid FROM account WHERE pk = 1), 'a client', gen_random_uuid()::text,
+                     decode(repeat('ab', 32), 'hex'), $2, now() - make_interval(days => $3),
+                     CASE WHEN $4 THEN now() END, CASE WHEN $4 THEN 'revoked' END)",
+        )
+        .bind(usage)
+        .bind(client)
+        .bind(days)
+        .bind(revoked)
+        .execute(&w.pool)
+        .await
+        .unwrap();
+    }
+    let day =
+        theca_core::db::account::clients_seen(&w.pool, std::time::Duration::from_secs(86_400))
+            .await
+            .unwrap();
+    // The revoked mobile client and everything older than a day are out.
+    assert_eq!(
+        day.into_iter().collect::<Vec<_>>(),
+        [
+            ("computer".to_owned(), 1),
+            ("other".to_owned(), 1),
+            ("web".to_owned(), 1)
+        ]
+    );
+    let month =
+        theca_core::db::account::clients_seen(&w.pool, std::time::Duration::from_secs(30 * 86_400))
+            .await
+            .unwrap();
+    assert_eq!(
+        month.into_iter().collect::<Vec<_>>(),
+        [
+            ("computer".to_owned(), 1),
+            ("other".to_owned(), 1),
+            ("web".to_owned(), 2)
+        ]
+    );
+}
+
+#[test]
+fn only_our_own_user_agents_name_a_kind_of_client() {
+    use theca_core::db::account::client_of_agent;
+    assert_eq!(
+        client_of_agent(Some("theca-computer/1.5.0 (linux; x86_64)")),
+        Some("computer")
+    );
+    assert_eq!(
+        client_of_agent(Some("theca-mobile/0.1.0 (ios; aarch64)")),
+        Some("mobile")
+    );
+    for other in [
+        None,
+        Some(""),
+        Some("curl/8.5.0"),
+        Some("Mozilla/5.0 (X11; Linux x86_64) Firefox/150.0"),
+        // The name, not at the start, or without its slash, or in another case.
+        Some("a theca-computer/1.5.0"),
+        Some("theca-computer"),
+        Some("THECA-COMPUTER/1.5.0"),
+        Some("theca-computers/1.5.0"),
+    ] {
+        assert_eq!(client_of_agent(other), None, "{other:?}");
     }
 }

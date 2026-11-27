@@ -229,7 +229,7 @@ pub fn chunk_of(key: &str) -> Option<Uuid> {
 
 /// Where a chunk's object lives: `chunks/<aa>/<bb>/<uuid>`, `aa` and `bb` the
 /// UUID's last four hex digits (UUIDv7's random part: recent chunks spread
-/// evenly), so no directory grows huge (decisions.md, Storage backends).
+/// evenly), so no directory grows huge (wiki: Storage, Storage backends).
 pub fn key(chunk: Uuid) -> Path {
     let hex = chunk.simple().to_string();
     Path::from(format!("{CHUNKS}/{}/{}/{chunk}", &hex[28..30], &hex[30..]))
