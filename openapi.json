@@ -675,7 +675,7 @@
             }
           },
           "400": {
-            "description": "`unknown_setting`, `invalid_setting`",
+            "description": "`unknown_setting`, `invalid_setting`, `setting_locked`",
             "content": {
               "application/json": {
                 "schema": {
@@ -919,6 +919,27 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/update": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "What the daily update check learned: the newest CE and when the collector said so\n(none before its first answer), what this instance reports itself as, and the\ncollector when it isn't the project's own.",
+        "operationId": "admin_update",
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UpdateInfo"
                 }
               }
             }
@@ -7377,6 +7398,13 @@
             "type": "string",
             "description": "The key."
           },
+          "locked": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why it can't be changed here, when the server's operator fixed it (an\nenvironment variable): a change is refused."
+          },
           "value": {
             "type": [
               "string",
@@ -7414,6 +7442,20 @@
               "$ref": "#/components/schemas/NewStorage"
             },
             "description": "One or more storages, shared by the instance. The first one is the\ndefault (new libraries go there)."
+          },
+          "update_check": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Ask the project once a day whether a newer CE is out (`update_check`). Missing: on."
+          },
+          "usage_statistics": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Send the project the daily usage report (`usage_statistics`). Missing (an older\nweb app): on, and the admins are told about it."
           }
         }
       },
@@ -7825,6 +7867,48 @@
               "null"
             ],
             "description": "Suspend or lift the suspension."
+          }
+        }
+      },
+      "UpdateInfo": {
+        "type": "object",
+        "description": "What the instance's daily update check learned (admin).",
+        "required": [
+          "current"
+        ],
+        "properties": {
+          "checked_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "When the collector last answered."
+          },
+          "current": {
+            "type": "string",
+            "description": "The version this instance reports: the CE's when it is one, else the server's own."
+          },
+          "latest": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The newest CE the collector knows (none before its first answer)."
+          },
+          "target": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The collector the check goes to, when it is not the project's own (`STATS_URL`)."
+          },
+          "url": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Where to read about it."
           }
         }
       },

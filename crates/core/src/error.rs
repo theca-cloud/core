@@ -28,6 +28,8 @@ pub enum Error {
     InvalidSetting { key: &'static str, reason: String },
     #[error("{0}")]
     Io(#[from] io::Error),
+    #[error("cannot build the HTTP client for the update check: {0}")]
+    HttpClient(#[from] reqwest::Error),
 }
 
 /// How to make a key, for the errors a first start without one meets.

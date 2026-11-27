@@ -45,6 +45,14 @@ pub struct Settings {
     /// Every account may create company organizations
     /// (`organization_creation = anyone`), not only instance admins.
     pub organization_creation_open: bool,
+    /// Ask stats.theca.rs once a day whether a newer CE is out (version and system,
+    /// no id); the answer is shown to the admins. Off: nothing is sent.
+    pub update_check: bool,
+    /// Send the project a daily report of rounded numbers (see `usage_report`), under a
+    /// random id of its own. `USAGE_STATISTICS=off` on the server overrides it.
+    pub usage_statistics: bool,
+    /// An admin has seen the notice about the usage statistics, or chose at the setup.
+    pub statistics_notice_seen: bool,
     /// Where emails go out. `None` (no `smtp_host`): emails stay queued.
     pub smtp: Option<Smtp>,
     /// Each background job's interval, by job name.
@@ -180,6 +188,26 @@ pub const DEFINITIONS: &[Definition] = &[
         "Members added to one organization: count/seconds.",
     ),
     def(
+        "update_check",
+        "true",
+        "Ask the project's collector once a day whether a newer CE is out (version and system, no id).",
+    ),
+    def(
+        "usage_statistics",
+        "true",
+        "Send the project a daily report of rounded numbers (accounts, libraries, storage used, clients, never a name or a file), under a random id of its own. Turning it off erases that id.",
+    ),
+    def(
+        "statistics_notice_seen",
+        "false",
+        "An admin has seen the notice about the usage statistics (set by the web app).",
+    ),
+    def(
+        "job_usage_report_interval_secs",
+        "86400",
+        "How often the instance sends its usage report.",
+    ),
+    def(
         "job_chunk_gc_interval_secs",
         "3600",
         "How often unreferenced chunks are collected.",
@@ -203,6 +231,11 @@ pub const DEFINITIONS: &[Definition] = &[
         "job_email_send_interval_secs",
         "30",
         "How often queued emails are sent.",
+    ),
+    def(
+        "job_update_check_interval_secs",
+        "86400",
+        "How often the instance asks whether a newer CE is out.",
     ),
 ];
 
@@ -363,6 +396,15 @@ impl Settings {
             oidc_allow_internal_issuers: take(values, "oidc_allow_internal_issuers", |v| {
                 v.parse::<bool>().map_err(|e| format!("{e}"))
             })?,
+            update_check: take(values, "update_check", |v| {
+                v.parse::<bool>().map_err(|e| format!("{e}"))
+            })?,
+            usage_statistics: take(values, "usage_statistics", |v| {
+                v.parse::<bool>().map_err(|e| format!("{e}"))
+            })?,
+            statistics_notice_seen: take(values, "statistics_notice_seen", |v| {
+                v.parse::<bool>().map_err(|e| format!("{e}"))
+            })?,
             job_intervals,
             rate_limits,
         };
@@ -441,15 +483,15 @@ fn take<T>(
 mod tests {
     use super::*;
 
+    // A test's queries are plain `sqlx::query`, not the macros: `cargo sqlx prepare` only
+    // covers the lib and the binaries (CLAUDE.md), so nothing prepared would back them.
     async fn set(pool: &PgPool, key: &str, value: &str) {
-        sqlx::query!(
-            "INSERT INTO setting (key, value) VALUES ($1, $2)",
-            key,
-            value
-        )
-        .execute(pool)
-        .await
-        .unwrap();
+        sqlx::query("INSERT INTO setting (key, value) VALUES ($1, $2)")
+            .bind(key)
+            .bind(value)
+            .execute(pool)
+            .await
+            .unwrap();
     }
 
     #[sqlx::test]
@@ -483,7 +525,7 @@ mod tests {
             Some(Duration::from_secs(2_592_000))
         );
         for key in ["session_idle_lifetime_secs", "session_max_lifetime_secs"] {
-            sqlx::query!("DELETE FROM setting")
+            sqlx::query("DELETE FROM setting")
                 .execute(&pool)
                 .await
                 .unwrap();

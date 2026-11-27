@@ -54,15 +54,32 @@ impl SessionLifetime {
     }
 }
 
+/// The kind of client an app password is used from, by the `User-Agent` of
+/// its request: our own clients say so (`theca-computer/1.5.0 (linux; x86_64)`),
+/// anything else (a script, curl, a WebDAV client, no `User-Agent`) is none.
+/// A session is always `web` (set in SQL).
+pub fn client_of_agent(user_agent: Option<&str>) -> Option<&'static str> {
+    let user_agent = user_agent?;
+    if user_agent.starts_with("theca-computer/") {
+        Some("computer")
+    } else if user_agent.starts_with("theca-mobile/") {
+        Some("mobile")
+    } else {
+        None
+    }
+}
+
 /// The credential for a token presented by a client: not revoked, and for a
 /// session, within its lifetimes (the same conditions as [`valid_tokens`]:
 /// change both). Slides `last_seen` (written at most every
-/// [`LAST_SEEN_PRECISION`]).
+/// [`LAST_SEEN_PRECISION`]), and with it the token's `client`: `web` for a
+/// session, for an app password `client` (from [`client_of_agent`]).
 pub async fn authenticate(
     pool: &PgPool,
     prefix: &str,
     hash: &[u8; 32],
     lifetime: SessionLifetime,
+    client: Option<&str>,
 ) -> sqlx::Result<Option<Credential>> {
     let (idle, max) = lifetime.secs();
     let row = sqlx::query!(
@@ -73,7 +90,9 @@ pub async fn authenticate(
                  AND (usage <> 'session' OR (last_seen > now() - make_interval(secs => $3)
                       AND ($5::float8 IS NULL OR created_at > now() - make_interval(secs => $5))))
            ), touched AS (
-               UPDATE token SET last_seen = now() FROM t
+               UPDATE token SET last_seen = now(),
+                      client = CASE WHEN t.usage = 'session' THEN 'web' ELSE $6::text END
+               FROM t
                WHERE token.pk = t.pk
                  AND (t.last_seen IS NULL OR t.last_seen < now() - make_interval(secs => $4))
            )
@@ -84,7 +103,8 @@ pub async fn authenticate(
         &hash[..],
         idle,
         LAST_SEEN_PRECISION.as_secs() as f64,
-        max
+        max,
+        client
     )
     .fetch_optional(pool)
     .await?;
@@ -98,6 +118,27 @@ pub async fn authenticate(
         library: r.library,
         read_only: r.read_only,
     }))
+}
+
+/// The clients that used their token within `window`, counted by kind: `web`,
+/// `computer`, `mobile`, and `other` for a token with no kind (a script, a WebDAV
+/// client). One per token (a client is one sign-in), revoked ones left out. A kind
+/// nobody used is not in the map.
+pub async fn clients_seen(
+    pool: &PgPool,
+    window: Duration,
+) -> sqlx::Result<std::collections::BTreeMap<String, i64>> {
+    let rows = sqlx::query!(
+        r#"SELECT coalesce(client, 'other') AS "kind!", count(*) AS "clients!"
+           FROM token
+           WHERE usage IN ('session', 'app_password') AND revoked_at IS NULL
+             AND last_seen > now() - make_interval(secs => $1)
+           GROUP BY 1"#,
+        window.as_secs_f64()
+    )
+    .fetch_all(pool)
+    .await?;
+    Ok(rows.into_iter().map(|r| (r.kind, r.clients)).collect())
 }
 
 /// Of `tokens`, those still valid (the conditions of [`authenticate`]: not
@@ -271,8 +312,8 @@ pub async fn create_session(
         .take(200)
         .collect();
     let session = sqlx::query_scalar!(
-        "INSERT INTO token (usage, resource, name, prefix, hash, user_agent, ip, organization, last_seen)
-         VALUES ('session', $1, $7, $2, $3, $4, $5, $6, now()) RETURNING uuid",
+        "INSERT INTO token (usage, resource, name, prefix, hash, user_agent, ip, organization, last_seen, client)
+         VALUES ('session', $1, $7, $2, $3, $4, $5, $6, now(), 'web') RETURNING uuid",
         account,
         token.prefix,
         &token.hash[..],

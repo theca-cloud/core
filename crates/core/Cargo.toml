@@ -59,6 +59,10 @@ uuid = { workspace = true, features = ["v7"] }
 tracing-subscriber.workspace = true
 # The name key's test normalizes every character as `Name::new` does.
 unicode-normalization.workspace = true
+# The collector the instance reports to (stats.theca.rs), started in-process by the
+# tests that read what it stored (tests/common/stats.rs): the real code, pinned to
+# its release like every repo's dependency on another (public mirror).
+theca-stats = { git = "https://github.com/theca-cloud/stats", tag = "0.1.0" }
 
 [lints]
 workspace = true

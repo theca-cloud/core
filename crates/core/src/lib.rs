@@ -17,6 +17,7 @@ pub mod keys;
 pub mod limits;
 pub mod oidc;
 pub mod settings;
+pub mod stats;
 pub mod storage;
 pub mod stream;
 pub mod telemetry;
@@ -81,7 +82,13 @@ pub async fn run() -> Result<(), Error> {
         limits: Default::default(),
         proxies: std::sync::Arc::new(config.trusted_proxies.clone()),
         events: events::Registry::new(events::INTERVAL),
+        stats: stats::Stats::new(&config.stats_url, config.ce_version.as_deref())?
+            .with_usage_statistics_off(config.usage_statistics_off),
     };
+    if config.usage_statistics_off {
+        // The operator turned the report off: an id from an earlier run is erased once.
+        stats::forget(&state).await?;
+    }
 
     let interrupted = jobs::mark_interrupted(&state.pool).await?;
     if interrupted > 0 {

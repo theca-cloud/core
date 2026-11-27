@@ -27,6 +27,14 @@ pub struct Config {
     pub metrics_addr: Option<SocketAddr>,
     /// `WEB_DIR`: the web app's files, served for paths the API doesn't know.
     pub web_dir: Option<PathBuf>,
+    /// `STATS_URL`: the collector the instance's update check and report go to.
+    pub stats_url: String,
+    /// `CE_VERSION_FILE`: the CE's version (the product version users see), which the
+    /// instance reports instead of core's own. Set by the CE image.
+    pub ce_version: Option<String>,
+    /// `USAGE_STATISTICS=off`: the usage report is off whatever the setting says, and
+    /// admins can't turn it on (the operator decides, not the web UI).
+    pub usage_statistics_off: bool,
 }
 
 impl Config {
@@ -41,6 +49,14 @@ impl Config {
             setup_open: setup_open()?,
             trusted_proxies: trusted_proxies()?,
             web_dir: env::var("WEB_DIR").ok().map(PathBuf::from),
+            stats_url: stats_url(env::var("STATS_URL").ok().as_deref())?,
+            ce_version: match env::var("CE_VERSION_FILE") {
+                Ok(path) => Some(ce_version(&path)?),
+                Err(_) => None,
+            },
+            usage_statistics_off: usage_statistics_off(
+                env::var("USAGE_STATISTICS").ok().as_deref(),
+            )?,
             metrics_addr: match env::var("METRICS_ADDR") {
                 Err(_) => None,
                 Ok(v) => Some(v.parse().map_err(|e| Error::InvalidEnv {
@@ -50,6 +66,68 @@ impl Config {
             },
         })
     }
+}
+
+/// `STATS_URL`: an http(s) URL (a trailing slash is dropped), theca.rs' collector by
+/// default.
+pub fn stats_url(raw: Option<&str>) -> Result<String, Error> {
+    let raw = raw.unwrap_or(crate::stats::DEFAULT_URL);
+    let invalid = |reason: String| Error::InvalidEnv {
+        name: "STATS_URL",
+        reason,
+    };
+    let url = reqwest::Url::parse(raw).map_err(|e| invalid(format!("{raw:?}: {e}")))?;
+    // The admin pages show this address, and errors may carry it: no password in it.
+    if !url.username().is_empty() || url.password().is_some() {
+        return Err(invalid(
+            "it holds credentials, which aren't allowed".to_owned(),
+        ));
+    }
+    match url.scheme() {
+        "http" | "https" => Ok(raw.trim_end_matches('/').to_owned()),
+        scheme => Err(invalid(format!("{raw:?}: {scheme} isn't http or https"))),
+    }
+}
+
+/// `USAGE_STATISTICS`: `off` forces the usage report off; unset or `on` leaves it to the
+/// setting. Anything else stops the server (a typo must not read as "on").
+pub fn usage_statistics_off(raw: Option<&str>) -> Result<bool, Error> {
+    match raw {
+        None | Some("on") => Ok(false),
+        Some("off") => Ok(true),
+        Some(other) => Err(Error::InvalidEnv {
+            name: "USAGE_STATISTICS",
+            reason: format!("{other:?} isn't on or off"),
+        }),
+    }
+}
+
+/// `CE_VERSION_FILE`: the file holding the CE's version, `MAJOR.MINOR.PATCH` (a
+/// trailing newline is ignored). A file that can't be read or isn't one stops the
+/// server at startup, naming the variable.
+pub fn ce_version(path: &str) -> Result<String, Error> {
+    let invalid = |reason: String| Error::InvalidEnv {
+        name: "CE_VERSION_FILE",
+        reason,
+    };
+    let content = std::fs::read_to_string(path).map_err(|e| invalid(format!("{path}: {e}")))?;
+    let version = content.trim();
+    if !is_version(version) {
+        return Err(invalid(format!(
+            "{path}: {version:?} isn't MAJOR.MINOR.PATCH"
+        )));
+    }
+    Ok(version.to_owned())
+}
+
+/// `MAJOR.MINOR.PATCH`, digits only: what the collector takes for a version (no
+/// pre-release, no build part) and what an admin page may show as one.
+pub fn is_version(text: &str) -> bool {
+    let numbers = text.split('.').collect::<Vec<_>>();
+    numbers.len() == 3
+        && numbers
+            .iter()
+            .all(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
 }
 
 /// `TRUSTED_PROXIES`: comma-separated addresses or CIDRs (e.g.
@@ -144,5 +222,63 @@ mod tests {
             secret("THECA_TEST_UNSET__FILE"),
             Err(Error::MissingEnv(_))
         ));
+    }
+
+    #[test]
+    fn usage_statistics_are_forced_off_only_by_off() {
+        assert!(!usage_statistics_off(None).unwrap());
+        assert!(!usage_statistics_off(Some("on")).unwrap());
+        assert!(usage_statistics_off(Some("off")).unwrap());
+        for bad in ["false", "OFF", "", "0"] {
+            let error = usage_statistics_off(Some(bad)).unwrap_err().to_string();
+            assert!(error.contains("USAGE_STATISTICS"), "{bad:?}: {error}");
+        }
+    }
+
+    #[test]
+    fn the_stats_url_defaults_and_must_be_http() {
+        assert_eq!(stats_url(None).unwrap(), crate::stats::DEFAULT_URL);
+        assert_eq!(
+            stats_url(Some("https://stats.example.org/")).unwrap(),
+            "https://stats.example.org"
+        );
+        assert_eq!(
+            stats_url(Some("http://localhost:8090")).unwrap(),
+            "http://localhost:8090"
+        );
+        for bad in [
+            "ftp://x.example",
+            "not a url",
+            "",
+            "https://user:secret@stats.example.org",
+            "https://user@stats.example.org",
+        ] {
+            let error = stats_url(Some(bad)).unwrap_err().to_string();
+            assert!(error.contains("STATS_URL"), "{bad}: {error}");
+        }
+    }
+
+    #[test]
+    fn the_ce_version_file_holds_a_plain_version() {
+        let dir = std::env::temp_dir().join(format!("theca-ce-version-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = |name: &str, content: &str| {
+            let path = dir.join(name);
+            std::fs::write(&path, content).unwrap();
+            path.display().to_string()
+        };
+        assert_eq!(ce_version(&file("ok", "1.5.0\n")).unwrap(), "1.5.0");
+        for bad in ["1.5", "1.5.0-rc", "v1.5.0", "1..0", "", "1.5.0.1"] {
+            let error = ce_version(&file("bad", bad)).unwrap_err().to_string();
+            assert!(error.contains("CE_VERSION_FILE"), "{bad:?}: {error}");
+        }
+        let missing = dir.join("missing").display().to_string();
+        assert!(
+            ce_version(&missing)
+                .unwrap_err()
+                .to_string()
+                .contains("CE_VERSION_FILE")
+        );
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }

@@ -1,0 +1,62 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT\n             (SELECT count(*) FROM account) AS \"accounts!\",\n             (SELECT count(DISTINCT resource) FROM token\n               WHERE usage IN ('session', 'app_password')\n                 AND last_seen > now() - interval '30 days') AS \"active!\",\n             (SELECT count(*) FROM organization WHERE personal_of IS NULL) AS \"organizations!\",\n             (SELECT count(*) FROM library WHERE deleted_at IS NULL) AS \"libraries!\",\n             (SELECT coalesce(sum(stored_size), 0)::bigint FROM chunk) AS \"stored!\",\n             EXISTS (SELECT 1 FROM storage WHERE implementation = 'filesystem') AS \"fs!\",\n             EXISTS (SELECT 1 FROM storage WHERE implementation = 's3') AS \"s3!\",\n             EXISTS (SELECT 1 FROM identity_provider WHERE enabled) AS \"oidc!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "accounts!",
+        "type_info": "Int8"
+      },
+      {
+        "ordinal": 1,
+        "name": "active!",
+        "type_info": "Int8"
+      },
+      {
+        "ordinal": 2,
+        "name": "organizations!",
+        "type_info": "Int8"
+      },
+      {
+        "ordinal": 3,
+        "name": "libraries!",
+        "type_info": "Int8"
+      },
+      {
+        "ordinal": 4,
+        "name": "stored!",
+        "type_info": "Int8"
+      },
+      {
+        "ordinal": 5,
+        "name": "fs!",
+        "type_info": "Bool"
+      },
+      {
+        "ordinal": 6,
+        "name": "s3!",
+        "type_info": "Bool"
+      },
+      {
+        "ordinal": 7,
+        "name": "oidc!",
+        "type_info": "Bool"
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "fd7d219df65aa452aa754c76ced578d07f4df6ae203e5f5dd8e9014b1b610e26"
+}

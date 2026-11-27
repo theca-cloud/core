@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO update_check (checked_at, latest, url) VALUES (now(), $1, $2)\n         ON CONFLICT ((true)) DO UPDATE\n         SET checked_at = now(), latest = EXCLUDED.latest, url = EXCLUDED.url",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "7371361f7f491561107e9c1cef59f0524b354242277aeecf9cb595c55ae707a0"
+}

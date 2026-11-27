@@ -54,6 +54,8 @@ pub struct AppState {
     pub proxies: Arc<Vec<sqlx::types::ipnetwork::IpNetwork>>,
     /// The event feed's open streams.
     pub events: Arc<crate::events::Registry>,
+    /// Where the instance's update check goes, and as what.
+    pub stats: crate::stats::Stats,
 }
 
 /// The OpenAPI description of the API, committed as `openapi.json`.
@@ -148,6 +150,7 @@ pub struct AppState {
         admin::run_job,
         admin::settings,
         admin::change_settings,
+        admin::update,
         admin::smtp_test,
         admin::smtp_send_test,
         admin::storage_test,
@@ -331,6 +334,9 @@ mod tests {
             session_max_lifetime: None,
             oidc_link_by_email: false,
             oidc_allow_internal_issuers: false,
+            update_check: true,
+            usage_statistics: true,
+            statistics_notice_seen: false,
             trash_retention: Duration::from_secs(0),
             registration_open: false,
             password_strength: 3,
@@ -349,6 +355,7 @@ mod tests {
             limits: Default::default(),
             proxies: Default::default(),
             events: crate::events::Registry::new(crate::events::INTERVAL),
+            stats: crate::stats::Stats::new(crate::stats::DEFAULT_URL, None).unwrap(),
         })
     }
 

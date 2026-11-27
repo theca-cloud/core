@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO installation DEFAULT VALUES ON CONFLICT DO NOTHING",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "5ea6c185cf04e87fe2d0cafb5a31b8f49a50db015150f3c0aae51ce2b5182eab"
+}

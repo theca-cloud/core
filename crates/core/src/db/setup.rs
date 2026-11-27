@@ -26,13 +26,15 @@ impl From<sqlx::Error> for SetupError {
 
 /// Creates the admin (password identity), the organization they own, and the
 /// storages (`(name, implementation, details)`, the first as the instance
-/// default). Returns the admin's account `(pk, uuid)`.
+/// default), and the `settings` the first admin chose, `(key, value)`. Returns the
+/// admin's account `(pk, uuid)`.
 pub async fn run(
     pool: &PgPool,
     email: &str,
     password_hash: &str,
     organization: &str,
     storages: &[(String, &'static str, serde_json::Value)],
+    settings: &[(&str, &str)],
 ) -> Result<(i64, Uuid), SetupError> {
     let mut tx = pool.begin().await?;
     // Concurrent setups queue here, and only the first finds the instance fresh.
@@ -69,6 +71,15 @@ pub async fn run(
             implementation,
             details,
             i == 0
+        )
+        .execute(&mut *tx)
+        .await?;
+    }
+    for (key, value) in settings {
+        sqlx::query!(
+            "INSERT INTO setting (key, value) VALUES ($1, $2)",
+            *key,
+            *value
         )
         .execute(&mut *tx)
         .await?;

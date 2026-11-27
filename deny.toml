@@ -58,3 +58,5 @@ allow-wildcard-paths = true
 [sources]
 unknown-registry = "deny"
 unknown-git = "deny"
+# The collector's own crate, our code at a release tag: the tests run it for real.
+allow-git = ["https://github.com/theca-cloud/stats"]
