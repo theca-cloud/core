@@ -68,8 +68,8 @@ impl Config {
     }
 }
 
-/// `STATS_URL`: an http(s) URL (a trailing slash is dropped), theca.rs' collector by
-/// default.
+/// `STATS_URL`: an http(s) URL (a trailing slash is dropped); by default theca.rs' collector
+/// in a release build, and a dead local address in a debug build (`stats::DEFAULT_URL`).
 pub fn stats_url(raw: Option<&str>) -> Result<String, Error> {
     let raw = raw.unwrap_or(crate::stats::DEFAULT_URL);
     let invalid = |reason: String| Error::InvalidEnv {

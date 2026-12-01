@@ -9,8 +9,19 @@ use std::time::Duration;
 use serde::Deserialize;
 use uuid::Uuid;
 
-/// The collector of theca.rs, unless `STATS_URL` says another.
-pub const DEFAULT_URL: &str = "https://stats.theca.rs";
+/// The project's own collector: what `is_default` calls ours.
+pub const PROJECT_URL: &str = "https://stats.theca.rs";
+
+/// The collector an instance reports to unless `STATS_URL` says another: the project's in a
+/// release build, and in a debug build (every test server, `cargo run`, the servers computer's
+/// tests build from these sources) a dead local address, so that none of those counts as an
+/// instance. Port 9 is the discard port: refused at once. Only the default is guarded: a
+/// `STATS_URL` that names the project's collector goes there.
+pub const DEFAULT_URL: &str = if cfg!(debug_assertions) {
+    "http://127.0.0.1:9"
+} else {
+    PROJECT_URL
+};
 
 /// A request to the collector gives up after this: nothing waits for it.
 const TIMEOUT: Duration = Duration::from_secs(10);
@@ -108,7 +119,7 @@ impl Stats {
 
     /// Whether it reports to theca.rs' own collector: an admin is told when it doesn't.
     pub fn is_default(&self) -> bool {
-        self.url == DEFAULT_URL
+        self.url == PROJECT_URL
     }
 
     /// Asks the collector whether a newer CE is out, and so counts this instance

@@ -9,7 +9,7 @@ include!("common/stats.rs");
 
 use theca_core::db::update_check;
 use theca_core::jobs::{self, Job};
-use theca_core::stats::{DEFAULT_URL, Stats};
+use theca_core::stats::{DEFAULT_URL, PROJECT_URL, Stats};
 
 /// The state of an instance that reports to `stats`.
 async fn state_reporting_to(pool: &PgPool, stats: Stats) -> AppState {
@@ -307,7 +307,6 @@ async fn a_collector_that_answers_an_error_or_nonsense_fails_the_run_and_keeps_t
 async fn the_admin_reads_the_answer_and_where_it_comes_from(pool: PgPool) {
     let collector = Collector::start(&pool).await;
     let w = admin_world(pool).await;
-    let alice = w.as_user(1).await;
     let bob = w.as_user(2).await;
     let refused = bob.get::<Value>("/api/v1/admin/update").await.unwrap_err();
     assert_eq!(
@@ -315,7 +314,11 @@ async fn the_admin_reads_the_answer_and_where_it_comes_from(pool: PgPool) {
         (StatusCode::FORBIDDEN, Some("admin_required"))
     );
 
-    // An instance of the project's own collector, before any answer.
+    // An instance of the project's own collector, before any answer. Nothing is sent: only
+    // the admin's page is read (a debug build's default collector isn't ours).
+    let ours = Stats::new(PROJECT_URL, None).unwrap();
+    let ours = state_reporting_to(&w.pool, ours).await;
+    let alice = w.as_user_on(router(ours), 1).await;
     let info: api::UpdateInfo = alice.get("/api/v1/admin/update").await.unwrap();
     assert_eq!(info.current, env!("CARGO_PKG_VERSION"));
     assert!(info.latest.is_none() && info.url.is_none() && info.checked_at.is_none());
@@ -342,9 +345,9 @@ async fn the_admin_reads_the_answer_and_where_it_comes_from(pool: PgPool) {
 }
 
 #[test]
-fn the_project_collector_is_the_default_and_another_is_named() {
+fn the_project_collector_is_ours_and_another_is_named() {
     theca_core::install_crypto_provider();
-    assert!(Stats::new(DEFAULT_URL, None).unwrap().is_default());
+    assert!(Stats::new(PROJECT_URL, None).unwrap().is_default());
     assert!(
         Stats::new("https://stats.theca.rs/", None)
             .unwrap()
@@ -355,4 +358,16 @@ fn the_project_collector_is_the_default_and_another_is_named() {
             .unwrap()
             .is_default()
     );
+}
+
+/// A debug build (every test server, `cargo run`, computer's test servers) defaults to a
+/// collector that isn't ours, so it can't count as an instance: only a release build reaches
+/// the project's, unless `STATS_URL` says so.
+#[test]
+#[cfg(debug_assertions)]
+fn a_debug_build_defaults_to_a_collector_that_is_not_ours() {
+    theca_core::install_crypto_provider();
+    assert_eq!(DEFAULT_URL, "http://127.0.0.1:9");
+    assert_ne!(DEFAULT_URL, PROJECT_URL);
+    assert!(!Stats::new(DEFAULT_URL, None).unwrap().is_default());
 }

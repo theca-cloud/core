@@ -51,9 +51,10 @@ tower-http.workspace = true
 theca-client.workspace = true
 # Computes TOTP codes like an authenticator app.
 totp-rs.workspace = true
-# Sign the fake OIDC provider's ID tokens (HS256).
+# Sign the fake OIDC provider's ID tokens (HS256), and its ES256 ones with the key it publishes.
 hmac.workspace = true
 sha2.workspace = true
+p256 = { version = "0.14", default-features = false, features = ["ecdsa"] }
 # v7: random test IDs (native only; WASM would need a randomness source).
 uuid = { workspace = true, features = ["v7"] }
 tracing-subscriber.workspace = true
