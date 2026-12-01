@@ -23,6 +23,10 @@ pub fn router() -> Router<AppState> {
     Router::new()
         .route("/limits", get(limits))
         .route("/instance", get(instance))
+        .route(
+            "/error-reports",
+            post(error_reports).layer(DefaultBodyLimit::max(MAX_ERROR_REPORT)),
+        )
         .route("/libraries", post(create_library).get(list_libraries))
         .route(
             "/libraries/{id}",
@@ -70,7 +74,45 @@ async fn instance(State(state): State<AppState>) -> Json<api::Instance> {
         name: settings.instance_name.clone(),
         registration: settings.registration_open && settings.smtp.is_some(),
         password_strength: settings.password_strength,
+        error_reports: state.errors.on(&state),
     })
+}
+
+/// The most an error report of the web app may weigh: its SDK sends a few KB, with a few
+/// breadcrumbs.
+const MAX_ERROR_REPORT: usize = 200 * 1024;
+
+/// The web app's error reports: what its SDK posts to its own server (Sentry's envelope, the
+/// SDK's `tunnel`), so that a browser never talks to anyone else, and the instance's switch,
+/// 24 hours, redaction and id apply to it. Public (the login page can fail too), limited by
+/// address. The answer is 204 whatever became of it: off, nowhere to send, an envelope that is
+/// none, a tracker that is down. The browser learns nothing from it, and waits for nothing.
+#[utoipa::path(post, path = "/api/v1/error-reports", operation_id = "error_reports", request_body(content = String, content_type = "application/x-sentry-envelope"), responses(
+    (status = 204, description = "taken, or ignored: the answer doesn't say"),
+    (status = 413, description = "more than 200 KB"),
+    (status = 429, description = "`rate_limited`", body = api::ApiError),
+))]
+async fn error_reports(
+    State(state): State<AppState>,
+    ip: ClientIp,
+    body: Bytes,
+) -> Result<StatusCode, HttpError> {
+    if let Some(ip) = ip.0 {
+        state
+            .limits
+            .hit(
+                &state.settings.get(),
+                crate::limits::Limit::ErrorReportIp,
+                &ip.to_string(),
+            )
+            .map_err(HttpError::too_many)?;
+    }
+    // While the reports are off (or the id is young), the client's `before_send` lets nothing
+    // out: the same gate as the instance's own
+    if let Some(web) = &state.errors.web {
+        crate::errors::relay(web, &body);
+    }
+    Ok(StatusCode::NO_CONTENT)
 }
 
 pub(super) async fn library_access(

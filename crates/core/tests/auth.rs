@@ -71,6 +71,7 @@ async fn world(pool: PgPool) -> World {
             proxies: Default::default(),
             events: theca_core::events::Registry::new(theca_core::events::INTERVAL),
             stats: theca_core::stats::Stats::new(theca_core::stats::DEFAULT_URL, None).unwrap(),
+            errors: Default::default(),
         }),
         pool,
         organizations: [organizations[0], organizations[1]],
@@ -1016,7 +1017,8 @@ async fn totp_needs_a_full_session(pool: PgPool) {
 }
 
 // OIDC, against a fake provider served by the test (HS256 ID tokens signed
-// with the client secret, as the spec allows).
+// with the client secret, as the spec allows; `fake_idp_es256`: ES256 ones, verified
+// against the provider's published key, which is what a real provider's are).
 
 const IDP_SECRET: &str = "the client secret";
 
@@ -1033,10 +1035,22 @@ struct FakeIdp {
     issuer: String,
     assertion: Arc<std::sync::Mutex<Assertion>>,
     secret_file: tempfile::NamedTempFile,
+    /// ES256 only: sign the next ID tokens with a key the provider doesn't publish.
+    wrong_key: Arc<std::sync::atomic::AtomicBool>,
 }
 
 async fn fake_idp() -> FakeIdp {
+    fake_idp_signing(false).await
+}
+
+/// A provider whose ID tokens are ES256, checked against the key in its JWKS.
+async fn fake_idp_es256() -> FakeIdp {
+    fake_idp_signing(true).await
+}
+
+async fn fake_idp_signing(es256: bool) -> FakeIdp {
     use axum::routing::{get, post};
+    use std::sync::atomic::Ordering;
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let issuer = format!("http://{}", listener.local_addr().unwrap());
     let assertion = Arc::new(std::sync::Mutex::new(Assertion::default()));
@@ -1047,15 +1061,21 @@ async fn fake_idp() -> FakeIdp {
         "jwks_uri": format!("{issuer}/jwks"),
         "response_types_supported": ["code"],
         "subject_types_supported": ["public"],
-        "id_token_signing_alg_values_supported": ["HS256"],
+        "id_token_signing_alg_values_supported": [if es256 { "ES256" } else { "HS256" }],
     });
-    let (iss, shared) = (issuer.clone(), assertion.clone());
+    let jwks = if es256 {
+        es256_jwks()
+    } else {
+        json!({ "keys": [] })
+    };
+    let wrong_key = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let (iss, shared, wrong) = (issuer.clone(), assertion.clone(), wrong_key.clone());
     let app = Router::new()
         .route(
             "/.well-known/openid-configuration",
             get(move || async move { axum::Json(discovery) }),
         )
-        .route("/jwks", get(|| async { axum::Json(json!({ "keys": [] })) }))
+        .route("/jwks", get(move || async move { axum::Json(jwks) }))
         .route(
             "/token",
             post(move || async move {
@@ -1065,9 +1085,14 @@ async fn fake_idp() -> FakeIdp {
                     "iat": now_secs(), "exp": now_secs() + 300,
                     "email": a.email, "email_verified": a.verified,
                 });
+                let id_token = if es256 {
+                    es256_token(&claims, !wrong.load(Ordering::SeqCst))
+                } else {
+                    hs256(&claims)
+                };
                 axum::Json(json!({
                     "access_token": "x", "token_type": "Bearer", "expires_in": 300,
-                    "id_token": hs256(&claims),
+                    "id_token": id_token,
                 }))
             }),
         );
@@ -1078,7 +1103,35 @@ async fn fake_idp() -> FakeIdp {
         issuer,
         assertion,
         secret_file,
+        wrong_key,
     }
+}
+
+/// The ES256 provider's keys: fixed scalars, no randomness. The first is published in its
+/// JWKS, the second never is.
+fn es256_key(published: bool) -> p256::ecdsa::SigningKey {
+    p256::ecdsa::SigningKey::from_slice(&[if published { 1 } else { 2 }; 32]).unwrap()
+}
+
+fn es256_jwks() -> Value {
+    use base64::Engine;
+    let b64 = |bytes: &[u8]| base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(bytes);
+    let point = es256_key(true).verifying_key().to_sec1_point(false);
+    json!({ "keys": [{
+        "kty": "EC", "crv": "P-256", "alg": "ES256", "use": "sig", "kid": "es256",
+        "x": b64(point.x().unwrap()), "y": b64(point.y().unwrap()),
+    }] })
+}
+
+/// An ID token signed with the published key, or with the one that isn't.
+fn es256_token(claims: &Value, published: bool) -> String {
+    use base64::Engine;
+    use p256::ecdsa::{Signature, signature::Signer};
+    let b64 = |bytes: &[u8]| base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(bytes);
+    let header = b64(br#"{"alg":"ES256","typ":"JWT","kid":"es256"}"#);
+    let payload = b64(claims.to_string().as_bytes());
+    let signature: Signature = es256_key(published).sign(format!("{header}.{payload}").as_bytes());
+    format!("{header}.{payload}.{}", b64(&signature.to_bytes()))
 }
 
 fn hs256(claims: &Value) -> String {
@@ -1189,6 +1242,36 @@ impl World {
 }
 
 const HOME: &str = "http://test/";
+
+/// A real provider signs its ID tokens with a key it publishes (ES256 here: the P-256 curve
+/// and ECDSA the verification relies on): a token checked against that key logs in, and one
+/// signed by another key is refused, with no session.
+#[sqlx::test]
+async fn oidc_checks_an_es256_id_token_against_the_providers_published_key(pool: PgPool) {
+    let w = world(pool).await;
+    let idp = fake_idp_es256().await;
+    let provider = w.provider(&idp, "Google", None).await;
+    let a = w.login("a@x.ch", PASSWORD).await.session();
+    let linked = w
+        .oidc_link(&a, provider, &idp, ("g-a", "whatever", false))
+        .await;
+    assert_eq!(linked.location.as_deref(), Some("http://test/account"));
+
+    let login = w.oidc_login(provider, &idp, ("g-a", "", false)).await;
+    assert_eq!(login.location.as_deref(), Some(HOME));
+    assert!(login.cookie("theca_session").is_some());
+
+    // The same identity, a token signed by a key the provider doesn't publish.
+    idp.wrong_key
+        .store(true, std::sync::atomic::Ordering::SeqCst);
+    let forged = w.oidc_login(provider, &idp, ("g-a", "", false)).await;
+    let location = forged.location.as_deref().unwrap_or_default();
+    assert_eq!(
+        location, "http://test/login?error=oidc_failed",
+        "{forged:?}"
+    );
+    assert!(forged.cookie("theca_session").is_none());
+}
 
 #[sqlx::test]
 async fn oidc_login_and_linking(pool: PgPool) {

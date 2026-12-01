@@ -29,6 +29,7 @@ async fn state(pool: &PgPool, token: Option<&str>) -> AppState {
         proxies: Default::default(),
         events: theca_core::events::Registry::new(theca_core::events::INTERVAL),
         stats: theca_core::stats::Stats::new(theca_core::stats::DEFAULT_URL, None).unwrap(),
+        errors: Default::default(),
     }
 }
 
@@ -160,6 +161,99 @@ async fn the_setup_with_one_choice_keeps_the_other_on(pool: PgPool) {
             ("usage_statistics".into(), "true".into()),
         ]
     );
+}
+
+/// The error reports' stored values after a setup, by key.
+async fn error_report_settings(pool: &PgPool) -> Vec<(String, String)> {
+    sqlx::query_as(
+        "SELECT key, value FROM setting
+         WHERE key IN ('error_reports', 'error_reports_notice_seen') ORDER BY key",
+    )
+    .fetch_all(pool)
+    .await
+    .unwrap()
+}
+
+async fn error_ids(pool: &PgPool) -> i64 {
+    sqlx::query_scalar("SELECT count(*) FROM error_reporter")
+        .fetch_one(pool)
+        .await
+        .unwrap()
+}
+
+/// The admin's choice about the error reports is stored with the setup, a choice made is
+/// a notice seen (their own, not the statistics'), and a choice of no erases the id the
+/// instance had made at its start.
+#[sqlx::test]
+async fn the_setup_stores_the_error_reports_choice(pool: PgPool) {
+    let state = state(&pool, None).await;
+    theca_core::errors::sync(&state).await.unwrap();
+    assert_eq!(
+        error_ids(&pool).await,
+        1,
+        "an instance has an id from its start"
+    );
+    let app = router(state.clone());
+    let dir = tempfile::tempdir().unwrap();
+    let mut body = setup_body(json!([filesystem("Main", &dir)]));
+    body["error_reports"] = json!(false);
+    let (status, me, _) = setup(&app, None, body).await;
+    assert_eq!(status, StatusCode::OK, "{me}");
+    assert_eq!(
+        error_report_settings(&pool).await,
+        [
+            ("error_reports".into(), "false".into()),
+            ("error_reports_notice_seen".into(), "true".into()),
+        ]
+    );
+    let live = state.settings.get();
+    assert!(!live.error_reports && live.error_reports_notice_seen);
+    assert!(
+        !live.statistics_notice_seen,
+        "the statistics' notice is another one"
+    );
+    assert_eq!(
+        error_ids(&pool).await,
+        0,
+        "the id is erased with the choice"
+    );
+}
+
+/// A request without the choice (an older web app) chooses nothing: the reports stay on,
+/// the id stays, and the notice stays to be seen.
+#[sqlx::test]
+async fn the_setup_without_the_error_reports_choice_leaves_them_on_and_the_notice_unseen(
+    pool: PgPool,
+) {
+    let state = state(&pool, None).await;
+    theca_core::errors::sync(&state).await.unwrap();
+    let app = router(state.clone());
+    let dir = tempfile::tempdir().unwrap();
+    let (status, me, _) = setup(&app, None, setup_body(json!([filesystem("Main", &dir)]))).await;
+    assert_eq!(status, StatusCode::OK, "{me}");
+    assert!(error_report_settings(&pool).await.is_empty());
+    let live = state.settings.get();
+    assert!(live.error_reports && !live.error_reports_notice_seen);
+    assert_eq!(error_ids(&pool).await, 1);
+}
+
+/// A choice to keep them on is a choice made all the same: the notice is seen.
+#[sqlx::test]
+async fn the_setup_choice_to_keep_the_error_reports_on_is_a_notice_seen(pool: PgPool) {
+    let app = app(&pool, None).await;
+    let dir = tempfile::tempdir().unwrap();
+    let mut body = setup_body(json!([filesystem("Main", &dir)]));
+    body["error_reports"] = json!(true);
+    let (status, me, _) = setup(&app, None, body).await;
+    assert_eq!(status, StatusCode::OK, "{me}");
+    assert_eq!(
+        error_report_settings(&pool).await,
+        [
+            ("error_reports".into(), "true".into()),
+            ("error_reports_notice_seen".into(), "true".into()),
+        ]
+    );
+    assert_eq!(error_ids(&pool).await, 1, "kept on: the id is made");
 }
 
 #[sqlx::test]

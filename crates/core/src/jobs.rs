@@ -68,6 +68,12 @@ impl Job {
         }
     }
 
+    /// It talks to a server that isn't ours to run (the collector, an SMTP server): when it
+    /// fails, the network is the likely reason.
+    pub fn reaches_out(self) -> bool {
+        matches!(self, Job::EmailSend | Job::UpdateCheck | Job::UsageReport)
+    }
+
     pub fn from_name(name: &str) -> Option<Self> {
         Self::ALL.into_iter().find(|j| j.name() == name)
     }
@@ -253,6 +259,11 @@ where
         .record(started.elapsed().as_secs_f64());
     match &error {
         None => tracing::info!(job, items, "job done"),
+        // What reaches out (the collector, the SMTP server) fails with the network, which isn't
+        // ours: a warning, not an error report
+        Some(error) if Job::from_name(job).is_some_and(Job::reaches_out) => {
+            tracing::warn!(job, error, "job failed");
+        }
         Some(error) => tracing::error!(job, error, "job failed"),
     }
     let items = i32::try_from(items).unwrap_or(i32::MAX);

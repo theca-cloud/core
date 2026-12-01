@@ -3,7 +3,7 @@ members = ["crates/common", "crates/core", "crates/client", "crates/password"]
 resolver = "3"
 
 [workspace.package]
-version = "1.7.0"
+version = "1.8.0"
 edition = "2024"
 license = "AGPL-3.0-only"
 # Not published: the CE image builds them from source (none of them is a
@@ -53,9 +53,17 @@ unicode-normalization = "0.1.25"
 # WASM where `ignore` took ~800 KB).
 gix-ignore = "0.24.1"
 bstr = { version = "1", default-features = false, features = ["std"] }
+# The instance's error reports (theca/core#51). Only what we use: no `transport` (it brings
+# native-tls), no `rustls` (aws-lc-rs): `rustls-no-provider` is reqwest's, with the ring provider
+# `main` installs. No release health, debug images, logs or metrics: GlitchTip takes none.
+sentry = { version = "0.49.6", default-features = false, features = ["backtrace", "contexts", "panic", "reqwest", "rustls-no-provider", "tracing"] }
+# The text of an error report (theca_common::redact). zxcvbn already brings it, with these default
+# features, into the browser build: the redaction adds no engine to it, and its code is dropped
+# where nothing calls it.
+regex = "1"
 zxcvbn = { version = "3.1.1", default-features = false }
 thiserror = "2"
-tokio = { version = "1", features = ["macros", "rt-multi-thread", "signal", "net", "io-util", "fs"] }
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "signal", "net", "io-util", "fs", "sync"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 # SMTP over rustls with ring (like everything else), certificates checked by the platform.

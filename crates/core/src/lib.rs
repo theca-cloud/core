@@ -11,6 +11,7 @@ pub mod dav;
 pub mod db;
 pub mod email;
 mod error;
+pub mod errors;
 pub mod events;
 pub mod jobs;
 pub mod keys;
@@ -43,6 +44,29 @@ pub fn install_crypto_provider() {
 /// Starts the server and returns when it stops (SIGTERM or Ctrl-C).
 pub async fn run() -> Result<(), Error> {
     let config = Config::from_env()?;
+    // The error reports' SDK lives as long as the server: its guard sends what is queued when
+    // the server stops, for two seconds at most. Forbidden (`ERROR_REPORTS=off`): not started.
+    let release = format!(
+        "{}@{}",
+        if config.ce_version.is_some() {
+            "theca-ce"
+        } else {
+            "theca-core"
+        },
+        config
+            .ce_version
+            .as_deref()
+            .unwrap_or(env!("CARGO_PKG_VERSION"))
+    );
+    let (instance, web) = if config.error_reports_off {
+        (None, None)
+    } else {
+        (
+            errors::init(config.error_reports_dsn.as_deref(), release.clone()),
+            errors::web_client(config.error_reports_web_dsn.as_deref(), release),
+        )
+    };
+    let _reporting = errors::Reporting(instance.into_iter().chain(web.clone()).collect());
     let server_key = SecretKey::load("SERVER_KEY__FILE", &config.server_key_file)?;
     let data_key = SecretKey::load("DATA_KEY__FILE", &config.data_key_file)?;
     let cipher = DataCipher::new(&data_key.derive("theca data v1"));
@@ -84,7 +108,11 @@ pub async fn run() -> Result<(), Error> {
         events: events::Registry::new(events::INTERVAL),
         stats: stats::Stats::new(&config.stats_url, config.ce_version.as_deref())?
             .with_usage_statistics_off(config.usage_statistics_off),
+        errors: errors::ErrorReports::forced_off(config.error_reports_off).with_web(web),
     };
+    // The error id follows the switch: made for the instance's first 24 hours, erased when
+    // the operator forbids the reports.
+    errors::sync(&state).await?;
     if config.usage_statistics_off {
         // The operator turned the report off: an id from an earlier run is erased once.
         stats::forget(&state).await?;

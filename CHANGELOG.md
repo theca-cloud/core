@@ -1,6 +1,16 @@
 # Changelog
 
 Every release of `core`: the server, `@theca/client`, `openapi.json`.
+## [1.8.0] - 2026-12-01
+
+### Features
+
+- **errors**: An instance sends its panics and errors as redacted error reports, and relays its web app's
+
+### Fixes
+
+- **stats**: A debug build never reaches stats.theca.rs unless STATS_URL says so
+
 ## [1.7.0] - 2026-11-27
 
 ### Features

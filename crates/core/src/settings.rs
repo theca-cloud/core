@@ -53,6 +53,11 @@ pub struct Settings {
     pub usage_statistics: bool,
     /// An admin has seen the notice about the usage statistics, or chose at the setup.
     pub statistics_notice_seen: bool,
+    /// Send the project this instance's errors and its web app's (see `errors`), redacted,
+    /// under a random id of its own. `ERROR_REPORTS=off` on the server overrides it.
+    pub error_reports: bool,
+    /// An admin has seen the notice about the error reports, or chose at the setup.
+    pub error_reports_notice_seen: bool,
     /// Where emails go out. `None` (no `smtp_host`): emails stay queued.
     pub smtp: Option<Smtp>,
     /// Each background job's interval, by job name.
@@ -188,6 +193,11 @@ pub const DEFINITIONS: &[Definition] = &[
         "Members added to one organization: count/seconds.",
     ),
     def(
+        "rate_limit_error_report_ip",
+        "30/60",
+        "Error reports of the web app relayed for one client address: count/seconds.",
+    ),
+    def(
         "update_check",
         "true",
         "Ask the project's collector once a day whether a newer CE is out (version and system, no id).",
@@ -201,6 +211,16 @@ pub const DEFINITIONS: &[Definition] = &[
         "statistics_notice_seen",
         "false",
         "An admin has seen the notice about the usage statistics (set by the web app).",
+    ),
+    def(
+        "error_reports",
+        "true",
+        "Send the project this instance's errors and its web app's, with every path, address and link removed, under a random id of its own. Turning it off erases that id.",
+    ),
+    def(
+        "error_reports_notice_seen",
+        "false",
+        "An admin has seen the notice about the error reports (set by the web app).",
     ),
     def(
         "job_usage_report_interval_secs",
@@ -403,6 +423,12 @@ impl Settings {
                 v.parse::<bool>().map_err(|e| format!("{e}"))
             })?,
             statistics_notice_seen: take(values, "statistics_notice_seen", |v| {
+                v.parse::<bool>().map_err(|e| format!("{e}"))
+            })?,
+            error_reports: take(values, "error_reports", |v| {
+                v.parse::<bool>().map_err(|e| format!("{e}"))
+            })?,
+            error_reports_notice_seen: take(values, "error_reports_notice_seen", |v| {
                 v.parse::<bool>().map_err(|e| format!("{e}"))
             })?,
             job_intervals,

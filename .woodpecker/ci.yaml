@@ -29,6 +29,36 @@ services:
   - name: mailpit
     image: axllent/mailpit:v1.31.4
 
+  # The error tracker the error reports are tried against: a real GlitchTip, with a Postgres of
+  # its own (docker-compose.yml's, without the dev Postgres' other databases). Services start
+  # together and can't wait for each other: GlitchTip waits for its database in its own
+  # command (tried with `woodpecker-cli exec`: healthy 15 s after the start), and
+  # scripts/glitchtip.sh, run by `scripts/ci.sh test`, waits for it to answer.
+  - name: glitchtip-postgres
+    image: postgres:18
+    environment:
+      POSTGRES_USER: glitchtip
+      POSTGRES_PASSWORD: glitchtip
+      POSTGRES_DB: glitchtip
+
+  - name: glitchtip
+    image: glitchtip/glitchtip:7.0.0
+    environment:
+      DATABASE_URL: postgres://glitchtip:glitchtip@glitchtip-postgres:5432/glitchtip
+      SECRET_KEY: ci-only-a-key-that-protects-nothing
+      # What it writes into a project's DSN: the address the tests reach it at
+      GLITCHTIP_DOMAIN: http://glitchtip:8000
+      DEFAULT_FROM_EMAIL: glitchtip@localhost
+      EMAIL_URL: consolemail://
+      # Empty, not unset: without a Valkey it would look for a host `valkey` and never answer
+      VALKEY_URL: ""
+      ENABLE_USER_REGISTRATION: "true"
+      ENABLE_ORGANIZATION_CREATION: "true"
+    commands:
+      - cd /code
+      - until python -c "import socket; socket.create_connection(('glitchtip-postgres', 5432), 2)" 2>/dev/null; do sleep 1; done
+      - exec ./bin/start.sh
+
 # Built and pushed from a dev machine by scripts/ci-image.sh; tag = the Rust
 # version in rust-toolchain.toml. The tag is reused when tools are added to the
 # image: always fetch the latest.
@@ -41,6 +71,7 @@ variables:
       # Builds use the committed .sqlx/ metadata, never the live database.
       SQLX_OFFLINE: "true"
       MAILPIT_TEST_HOST: mailpit
+      GLITCHTIP_URL: http://glitchtip:8000
 
 steps:
   # Licenses and advisories: no build, so it runs alongside the others.

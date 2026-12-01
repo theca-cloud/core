@@ -27,6 +27,10 @@ garage_webui_port=$(port GARAGE_WEBUI_PORT 3909)
 mailpit_smtp_port=$(port MAILPIT_SMTP_PORT 1025)
 mailpit_port=$(port MAILPIT_PORT 8025)
 pgweb_port=$(port PGWEB_PORT 8081)
+glitchtip_port=$(port GLITCHTIP_PORT 8000)
+# The tests' GlitchTip token is kept from one run to the next (a new one is made only when it
+# stopped working).
+glitchtip_token=$(sed -n 's/^GLITCHTIP_TOKEN=//p' .env 2>/dev/null || true)
 
 # The password is generated once, then reused from .env.
 if [ -f .env ]; then
@@ -76,6 +80,7 @@ GARAGE_WEBUI_PORT=$garage_webui_port
 MAILPIT_SMTP_PORT=$mailpit_smtp_port
 MAILPIT_PORT=$mailpit_port
 PGWEB_PORT=$pgweb_port
+GLITCHTIP_PORT=$glitchtip_port
 POSTGRES_USER=theca
 POSTGRES_PASSWORD=$password
 POSTGRES_DB=theca
@@ -89,6 +94,8 @@ PUBLIC_URL=http://localhost:8080
 MAILPIT_TEST_HOST=localhost
 MAILPIT_TEST_SMTP_PORT=$mailpit_smtp_port
 MAILPIT_TEST_API_PORT=$mailpit_port
+# The error tracker for the error reports' tests (GlitchTip, its account's token below).
+GLITCHTIP_URL=http://localhost:$glitchtip_port
 # S3 backend for tests (Garage).
 S3_TEST_HOST=http://localhost:$garage_port
 S3_TEST_REGION=garage
@@ -97,7 +104,13 @@ S3_TEST_ACCESS_KEY_FILE=$PWD/data/secrets/s3_access_key
 S3_TEST_SECRET_KEY_FILE=$PWD/data/secrets/s3_secret_key
 ENV
 
+# GlitchTip keeps its data in a database of its own, which must exist before it starts
+docker compose up -d --wait postgres
+docker compose exec -T postgres psql -U theca -d theca -qAt -c "SELECT 1 FROM pg_database WHERE datname = 'glitchtip'" | grep -q 1 ||
+    docker compose exec -T postgres psql -U theca -d theca -q -c "CREATE DATABASE glitchtip"
 docker compose up -d --wait
 scripts/garage-init.sh data/secrets docker compose exec -T garage /garage
 sqlx migrate run --source crates/core/migrations
+GLITCHTIP_URL=http://localhost:$glitchtip_port GLITCHTIP_TOKEN=$glitchtip_token scripts/glitchtip.sh > data/secrets/glitchtip_token
+printf 'GLITCHTIP_TOKEN=%s\n' "$(cat data/secrets/glitchtip_token)" >> .env
 echo "Dev environment ready: database explorer http://localhost:$pgweb_port, S3 explorer http://localhost:$garage_webui_port, emails http://localhost:$mailpit_port (see .env)"

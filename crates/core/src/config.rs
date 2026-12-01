@@ -35,6 +35,15 @@ pub struct Config {
     /// `USAGE_STATISTICS=off`: the usage report is off whatever the setting says, and
     /// admins can't turn it on (the operator decides, not the web UI).
     pub usage_statistics_off: bool,
+    /// `ERROR_REPORTS=off`: the error reports are off whatever the setting says, and
+    /// admins can't turn them on.
+    pub error_reports_off: bool,
+    /// `ERROR_REPORTS_DSN`: where the error reports go; unset, the project's own in a
+    /// release build and nowhere in a debug build (`errors::DEFAULT_DSN`).
+    pub error_reports_dsn: Option<String>,
+    /// `ERROR_REPORTS_WEB_DSN`: where the web app's error reports, relayed by the instance,
+    /// go; unset, the project's own in a release build and nowhere in a debug build.
+    pub error_reports_web_dsn: Option<String>,
 }
 
 impl Config {
@@ -57,6 +66,11 @@ impl Config {
             usage_statistics_off: usage_statistics_off(
                 env::var("USAGE_STATISTICS").ok().as_deref(),
             )?,
+            error_reports_off: error_reports_off(env::var("ERROR_REPORTS").ok().as_deref())?,
+            error_reports_dsn: error_reports_dsn(env::var("ERROR_REPORTS_DSN").ok().as_deref())?,
+            error_reports_web_dsn: error_reports_web_dsn(
+                env::var("ERROR_REPORTS_WEB_DSN").ok().as_deref(),
+            )?,
             metrics_addr: match env::var("METRICS_ADDR") {
                 Err(_) => None,
                 Ok(v) => Some(v.parse().map_err(|e| Error::InvalidEnv {
@@ -68,8 +82,8 @@ impl Config {
     }
 }
 
-/// `STATS_URL`: an http(s) URL (a trailing slash is dropped), theca.rs' collector by
-/// default.
+/// `STATS_URL`: an http(s) URL (a trailing slash is dropped); by default theca.rs' collector
+/// in a release build, and a dead local address in a debug build (`stats::DEFAULT_URL`).
 pub fn stats_url(raw: Option<&str>) -> Result<String, Error> {
     let raw = raw.unwrap_or(crate::stats::DEFAULT_URL);
     let invalid = |reason: String| Error::InvalidEnv {
@@ -92,11 +106,50 @@ pub fn stats_url(raw: Option<&str>) -> Result<String, Error> {
 /// `USAGE_STATISTICS`: `off` forces the usage report off; unset or `on` leaves it to the
 /// setting. Anything else stops the server (a typo must not read as "on").
 pub fn usage_statistics_off(raw: Option<&str>) -> Result<bool, Error> {
+    forced_off("USAGE_STATISTICS", raw)
+}
+
+/// `ERROR_REPORTS`: `off` forces the error reports off; unset or `on` leaves it to the
+/// setting. Anything else stops the server.
+pub fn error_reports_off(raw: Option<&str>) -> Result<bool, Error> {
+    forced_off("ERROR_REPORTS", raw)
+}
+
+/// `ERROR_REPORTS_DSN`: a Sentry DSN (`https://<key>@<host>/<project id>`), where the error
+/// reports go. One that isn't stops the server at startup, naming the variable.
+pub fn error_reports_dsn(raw: Option<&str>) -> Result<Option<String>, Error> {
+    dsn("ERROR_REPORTS_DSN", raw, crate::errors::DEFAULT_DSN)
+}
+
+/// `ERROR_REPORTS_WEB_DSN`: the same, for the web app's reports.
+pub fn error_reports_web_dsn(raw: Option<&str>) -> Result<Option<String>, Error> {
+    dsn("ERROR_REPORTS_WEB_DSN", raw, crate::errors::DEFAULT_WEB_DSN)
+}
+
+fn dsn(
+    name: &'static str,
+    raw: Option<&str>,
+    default: Option<&str>,
+) -> Result<Option<String>, Error> {
+    match raw {
+        None => Ok(default.map(str::to_owned)),
+        Some(dsn) => {
+            dsn.parse::<sentry::types::Dsn>()
+                .map_err(|e| Error::InvalidEnv {
+                    name,
+                    reason: e.to_string(),
+                })?;
+            Ok(Some(dsn.to_owned()))
+        }
+    }
+}
+
+fn forced_off(name: &'static str, raw: Option<&str>) -> Result<bool, Error> {
     match raw {
         None | Some("on") => Ok(false),
         Some("off") => Ok(true),
         Some(other) => Err(Error::InvalidEnv {
-            name: "USAGE_STATISTICS",
+            name,
             reason: format!("{other:?} isn't on or off"),
         }),
     }
@@ -233,6 +286,50 @@ mod tests {
             let error = usage_statistics_off(Some(bad)).unwrap_err().to_string();
             assert!(error.contains("USAGE_STATISTICS"), "{bad:?}: {error}");
         }
+    }
+
+    #[test]
+    fn error_reports_are_forced_off_only_by_off() {
+        assert!(!error_reports_off(None).unwrap());
+        assert!(!error_reports_off(Some("on")).unwrap());
+        assert!(error_reports_off(Some("off")).unwrap());
+        for bad in ["false", "OFF", "", "0"] {
+            let error = error_reports_off(Some(bad)).unwrap_err().to_string();
+            assert!(error.contains("ERROR_REPORTS"), "{bad:?}: {error}");
+        }
+    }
+
+    #[test]
+    fn the_error_reports_dsn_defaults_and_must_be_a_dsn() {
+        assert_eq!(
+            error_reports_dsn(None).unwrap().as_deref(),
+            crate::errors::DEFAULT_DSN
+        );
+        let dsn = "https://0123456789abcdef@errors.example.org/7";
+        assert_eq!(error_reports_dsn(Some(dsn)).unwrap().as_deref(), Some(dsn));
+        for bad in ["", "errors.example.org", "https://errors.example.org/7"] {
+            let error = error_reports_dsn(Some(bad)).unwrap_err().to_string();
+            assert!(error.contains("ERROR_REPORTS_DSN"), "{bad:?}: {error}");
+        }
+    }
+
+    #[test]
+    fn the_error_reports_web_dsn_defaults_and_must_be_a_dsn() {
+        assert_eq!(
+            error_reports_web_dsn(None).unwrap().as_deref(),
+            crate::errors::DEFAULT_WEB_DSN
+        );
+        let dsn = "https://0123456789abcdef@errors.example.org/8";
+        assert_eq!(
+            error_reports_web_dsn(Some(dsn)).unwrap().as_deref(),
+            Some(dsn)
+        );
+        let error = error_reports_web_dsn(Some("nope")).unwrap_err().to_string();
+        assert!(error.contains("ERROR_REPORTS_WEB_DSN"), "{error}");
+        assert!(
+            !error.contains("\"nope\""),
+            "the value isn't echoed: {error}"
+        );
     }
 
     #[test]

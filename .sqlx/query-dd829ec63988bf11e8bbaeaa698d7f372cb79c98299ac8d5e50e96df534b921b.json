@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM error_reporter",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "dd829ec63988bf11e8bbaeaa698d7f372cb79c98299ac8d5e50e96df534b921b"
+}

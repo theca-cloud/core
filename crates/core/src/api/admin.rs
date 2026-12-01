@@ -23,6 +23,7 @@ pub fn router() -> Router<AppState> {
         .route("/admin/jobs/{job}/run", post(run_job))
         .route("/admin/settings", get(settings).patch(change_settings))
         .route("/admin/update", get(update))
+        .route("/admin/error-reports/test", post(error_reports_test))
         .route("/admin/smtp/test", post(smtp_test))
         .route("/admin/smtp/send-test", post(smtp_send_test))
         .route("/admin/storages/test", post(storage_test))
@@ -144,6 +145,34 @@ pub async fn update(
     }))
 }
 
+/// Sends one error report, "Theca error report test", at once (not after the first 24
+/// hours): how an admin, or the developer after a release, sees that the reports arrive.
+/// Refused while the reports are off, or with nowhere to send them.
+#[utoipa::path(post, path = "/api/v1/admin/error-reports/test", operation_id = "admin_error_reports_test", responses(
+    (status = 204, description = "queued: it leaves within seconds"),
+    (status = 409, description = "`error_reports_off`, `error_reports_nowhere`", body = api::ApiError),
+))]
+pub async fn error_reports_test(
+    State(state): State<AppState>,
+    account: CurrentAccount,
+) -> Result<StatusCode, HttpError> {
+    require_admin(&state, &account, true).await?;
+    if !state.errors.on(&state) {
+        return Err(HttpError::conflict(
+            "error_reports_off",
+            "the error reports are off",
+        ));
+    }
+    if !crate::errors::can_send() {
+        return Err(HttpError::conflict(
+            "error_reports_nowhere",
+            "this build has nowhere to send error reports (ERROR_REPORTS_DSN)",
+        ));
+    }
+    crate::errors::send_test();
+    Ok(StatusCode::NO_CONTENT)
+}
+
 /// Every setting: its stored value (or none: the default), default, description.
 #[utoipa::path(get, path = "/api/v1/admin/settings", responses((status = 200, body = Vec<api::SettingInfo>)))]
 pub async fn settings(
@@ -166,7 +195,7 @@ async fn setting_list(state: &AppState) -> Result<Json<Vec<api::SettingInfo>>, H
                 value: stored.get(d.key).cloned(),
                 default: d.default.to_owned(),
                 description: d.description.to_owned(),
-                locked: state.stats.locked(d.key).map(str::to_owned),
+                locked: state.locked(d.key).map(str::to_owned),
             })
             .collect(),
     ))
@@ -194,7 +223,7 @@ pub async fn change_settings(
                 format!("no setting {key:?}"),
             ));
         }
-        if let Some(why) = state.stats.locked(key) {
+        if let Some(why) = state.locked(key) {
             return Err(HttpError::bad_request(
                 "setting_locked",
                 format!("{key}: {}", why.to_lowercase()),
@@ -227,6 +256,10 @@ pub async fn change_settings(
     if statistics_off && changes.contains_key("usage_statistics") {
         // Erased once: the id goes now, and the collector is asked in the background.
         crate::stats::forget(&state).await?;
+    }
+    if changes.contains_key("error_reports") {
+        // Made when turned on, erased when turned off: nothing is asked of the tracker.
+        crate::errors::sync(&state).await?;
     }
     setting_list(&state).await
 }

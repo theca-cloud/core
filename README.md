@@ -31,6 +31,7 @@ cargo sqlx prepare --workspace -- --lib --bins   # refresh .sqlx/ after changing
 sqlx database reset -y -f --source crates/core/migrations   # start the dev database over (released migrations are never edited: add one)
 scripts/ci.sh [lint|test|wasm|deny]   # every CI check natively, or one step
 scripts/ci-docker.sh           # the real Woodpecker pipeline, in Docker (needs woodpecker-cli)
+scripts/glitchtip.sh            # (GLITCHTIP_URL set) the tests' account on GlitchTip, its token on stdout
 scripts/install-hooks.sh       # run scripts/ci.sh before every push (bypass: git push --no-verify)
 scripts/release.sh --dry-run   # the next version and its changelog
 GITEA_TOKEN=... scripts/release-local.sh   # the npm step in the CI image, without publishing
@@ -38,7 +39,7 @@ cargo fmt --all                # fix formatting
 ```
 
 
-Dev explorers: database (pgweb, no login) http://localhost:8081, S3 (garage-webui) http://localhost:3909, emails (Mailpit) http://localhost:8025 (SMTP on `localhost:1025`). Those are the defaults: `scripts/dev.sh` takes the next free port when another project holds one, and writes every port to `.env` (edit them there).
+Dev explorers: database (pgweb, no login) http://localhost:8081, S3 (garage-webui) http://localhost:3909, emails (Mailpit) http://localhost:8025 (SMTP on `localhost:1025`), the error tracker the error reports' tests send to (GlitchTip, a real one: sign in with the account `scripts/glitchtip.sh` makes, `tests@example.com`) http://localhost:8000. Those are the defaults: `scripts/dev.sh` takes the next free port when another project holds one, and writes every port to `.env` (edit them there).
 
 Start over: `rm -rf data/ .env`, then `scripts/dev.sh`.
 
