@@ -390,6 +390,11 @@ pub struct Instance {
     /// The zxcvbn score a new password needs, 0 (none: 8 characters only) to 4
     /// (the setting `password_strength`).
     pub password_strength: u8,
+    /// The instance sends its errors, and the web app's through it (`error_reports`, unless
+    /// `ERROR_REPORTS=off`): the web app loads its error reporting only then. Missing (an
+    /// older server): off.
+    #[serde(default)]
+    pub error_reports: bool,
 }
 
 /// A member's role in a library.
@@ -704,6 +709,10 @@ pub struct Setup {
     /// Ask the project once a day whether a newer CE is out (`update_check`). Missing: on.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub update_check: Option<bool>,
+    /// Send the project the instance's errors and its web app's (`error_reports`). Missing
+    /// (an older web app): on, and the admins are told about it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error_reports: Option<bool>,
 }
 
 /// A storage backend. Credentials are paths to files on the server, never values.

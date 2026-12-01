@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO error_reporter DEFAULT VALUES ON CONFLICT DO NOTHING",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "fdb22710224d4f1a5040eee33ee18cc17ba0f0d766ec70f9d62d277bca816a33"
+}

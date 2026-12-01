@@ -2,7 +2,7 @@
 # Every CI check, run natively: `scripts/ci.sh` runs them all (locally, and the
 # pre-push hook); `scripts/ci.sh <step>` runs one, as the Woodpecker steps do:
 #   lint  formatting, .sqlx/ up to date, clippy (needs the database)
-#   test  every test (database, S3, SMTP, litmus)
+#   test  every test (database, S3, SMTP, GlitchTip, litmus)
 #   wasm  the crates built for the browser
 #   deny  licenses, advisories, sources
 # Locally it uses the dev environment (scripts/dev.sh); CI sets DATABASE_URL itself.
@@ -57,6 +57,15 @@ s3() {
     export S3_TEST_HOST=http://127.0.0.1:3900 S3_TEST_REGION=garage S3_TEST_BUCKET=theca \
         S3_TEST_ACCESS_KEY_FILE=/tmp/garage/secrets/s3_access_key \
         S3_TEST_SECRET_KEY_FILE=/tmp/garage/secrets/s3_secret_key
+}
+
+# The error reports' tests run against a real GlitchTip (scripts/glitchtip.sh): its URL is in
+# .env locally (scripts/dev.sh writes it with a token), and in the environment in CI, where the
+# test account and its token are made here, once the service answers.
+glitchtip() {
+    : "${GLITCHTIP_URL:?GLITCHTIP_URL is required: run scripts/dev.sh}"
+    GLITCHTIP_TOKEN=$(scripts/glitchtip.sh)
+    export GLITCHTIP_TOKEN
 }
 
 # The last release's tag: vX.Y.Z until 1.0, X.Y.Z from it. The highest
@@ -122,6 +131,7 @@ fi
 if [ "$step" = all ] || [ "$step" = test ]; then
     database
     s3
+    glitchtip
     SQLX_OFFLINE=true cargo test --workspace
 fi
 if [ "$step" = all ] || [ "$step" = wasm ]; then

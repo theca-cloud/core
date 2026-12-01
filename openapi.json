@@ -179,6 +179,30 @@
         }
       }
     },
+    "/api/v1/admin/error-reports/test": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Sends one error report, \"Theca error report test\", at once (not after the first 24\nhours): how an admin, or the developer after a release, sees that the reports arrive.\nRefused while the reports are off, or with nowhere to send them.",
+        "operationId": "admin_error_reports_test",
+        "responses": {
+          "204": {
+            "description": "queued: it leaves within seconds"
+          },
+          "409": {
+            "description": "`error_reports_off`, `error_reports_nowhere`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/admin/identity-providers": {
       "get": {
         "tags": [
@@ -2255,6 +2279,43 @@
           },
           "409": {
             "description": "`declaration_mismatch`, `quota_exceeded`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/error-reports": {
+      "post": {
+        "tags": [
+          "v1"
+        ],
+        "summary": "The web app's error reports: what its SDK posts to its own server (Sentry's envelope, the\nSDK's `tunnel`), so that a browser never talks to anyone else, and the instance's switch,\n24 hours, redaction and id apply to it. Public (the login page can fail too), limited by\naddress. The answer is 204 whatever became of it: off, nowhere to send, an envelope that is\nnone, a tracker that is down. The browser learns nothing from it, and waits for nothing.",
+        "operationId": "error_reports",
+        "requestBody": {
+          "content": {
+            "application/x-sentry-envelope": {
+              "schema": {
+                "type": "string"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "taken, or ignored: the answer doesn't say"
+          },
+          "413": {
+            "description": "more than 200 KB"
+          },
+          "429": {
+            "description": "`rate_limited`",
             "content": {
               "application/json": {
                 "schema": {
@@ -6168,6 +6229,10 @@
           "password_strength"
         ],
         "properties": {
+          "error_reports": {
+            "type": "boolean",
+            "description": "The instance sends its errors, and the web app's through it (`error_reports`, unless\n`ERROR_REPORTS=off`): the web app loads its error reporting only then. Missing (an\nolder server): off."
+          },
           "name": {
             "type": "string",
             "description": "Its name (the setting `instance_name`)."
@@ -7431,6 +7496,13 @@
           "admin_password": {
             "type": "string",
             "description": "The instance admin's password (at least 8 characters)."
+          },
+          "error_reports": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Send the project the instance's errors and its web app's (`error_reports`). Missing\n(an older web app): on, and the admins are told about it."
           },
           "organization": {
             "type": "string",

@@ -6,6 +6,7 @@ pub mod account;
 pub mod admin;
 pub mod chunk;
 pub mod deletion;
+pub mod error_reporter;
 pub mod file;
 pub mod flow;
 pub mod identity;

@@ -71,6 +71,7 @@ async fn world(pool: PgPool) -> World {
             proxies: Default::default(),
             events: theca_core::events::Registry::new(theca_core::events::INTERVAL),
             stats: theca_core::stats::Stats::new(theca_core::stats::DEFAULT_URL, None).unwrap(),
+            errors: Default::default(),
         }),
         pool,
         organizations: [organizations[0], organizations[1]],

@@ -56,6 +56,16 @@ pub struct AppState {
     pub events: Arc<crate::events::Registry>,
     /// Where the instance's update check goes, and as what.
     pub stats: crate::stats::Stats,
+    /// What the operator decided about the error reports.
+    pub errors: crate::errors::ErrorReports,
+}
+
+impl AppState {
+    /// Why an operator's environment fixed this setting, when it did: it can't be changed
+    /// from the admin pages.
+    pub fn locked(&self, key: &str) -> Option<&'static str> {
+        self.stats.locked(key).or_else(|| self.errors.locked(key))
+    }
 }
 
 /// The OpenAPI description of the API, committed as `openapi.json`.
@@ -95,6 +105,7 @@ pub struct AppState {
         oidc::unlink,
         v1::limits,
         v1::instance,
+        v1::error_reports,
         v1::create_library,
         v1::list_libraries,
         v1::library,
@@ -151,6 +162,7 @@ pub struct AppState {
         admin::settings,
         admin::change_settings,
         admin::update,
+        admin::error_reports_test,
         admin::smtp_test,
         admin::smtp_send_test,
         admin::storage_test,
@@ -337,6 +349,8 @@ mod tests {
             update_check: true,
             usage_statistics: true,
             statistics_notice_seen: false,
+            error_reports: true,
+            error_reports_notice_seen: false,
             trash_retention: Duration::from_secs(0),
             registration_open: false,
             password_strength: 3,
@@ -356,6 +370,7 @@ mod tests {
             proxies: Default::default(),
             events: crate::events::Registry::new(crate::events::INTERVAL),
             stats: crate::stats::Stats::new(crate::stats::DEFAULT_URL, None).unwrap(),
+            errors: Default::default(),
         })
     }
 

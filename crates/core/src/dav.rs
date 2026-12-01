@@ -358,7 +358,7 @@ impl Fs {
             return Ok((content.clone(), false));
         }
         let failed = |e| {
-            tracing::error!(error = %e, "WebDAV: reading an ignore file");
+            tracing::warn!(error = %e, "WebDAV: reading an ignore file");
             FsError::GeneralFailure
         };
         let mut reader = VersionReader::open(&self.state, pk).await.map_err(failed)?;
@@ -471,7 +471,9 @@ impl GuardedFileSystem<Who> for Fs {
                 let reader = VersionReader::open(&self.state, version)
                     .await
                     .map_err(|e| {
-                        tracing::error!(error = %e, "WebDAV read");
+                        // The storage's (unreachable, full): the operator's, not ours. A chunk
+                        // that is corrupt says so as an error (stream.rs).
+                        tracing::warn!(error = %e, "WebDAV read");
                         FsError::GeneralFailure
                     })?;
                 return Ok(Box::new(ReadFile {
@@ -850,7 +852,7 @@ impl DavFile for ReadFile {
     fn read_bytes(&mut self, count: usize) -> FsFuture<'_, Bytes> {
         async move {
             let bytes = self.reader.read(self.position, count).await.map_err(|e| {
-                tracing::error!(error = %e, "WebDAV read");
+                tracing::warn!(error = %e, "WebDAV read");
                 FsError::GeneralFailure
             })?;
             self.position += bytes.len() as u64;

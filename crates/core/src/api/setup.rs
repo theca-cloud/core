@@ -201,6 +201,12 @@ pub async fn run(
     if !settings.is_empty() {
         settings.push(("statistics_notice_seen", "true"));
     }
+    // The same for the error reports, with a notice of their own: an admin who dismissed the
+    // statistics' notice before this release is told about them later.
+    if let Some(on) = req.error_reports {
+        settings.push(("error_reports", if on { "true" } else { "false" }));
+        settings.push(("error_reports_notice_seen", "true"));
+    }
 
     let hash = hash_password(&req.admin_password);
     let (pk, account) = db::setup::run(
@@ -225,6 +231,8 @@ pub async fn run(
             .await
             .map_err(HttpError::internal)?,
     );
+    // The error id follows the choice (the instance has had one since its start).
+    crate::errors::sync(&state).await?;
     state.setup.pending.store(false, Ordering::Release);
     tracing::info!(%account, "instance set up");
 

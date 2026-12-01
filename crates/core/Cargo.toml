@@ -23,6 +23,7 @@ rustls.workspace = true
 http.workspace = true
 base64.workspace = true
 bytes.workspace = true
+sentry.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
@@ -49,6 +50,8 @@ tower-http.workspace = true
 [dev-dependencies]
 # The end-to-end smoke test drives the real server binary through the client.
 theca-client.workspace = true
+# Its in-memory transport, to read what an event holds when it is sent.
+sentry = { workspace = true, features = ["test"] }
 # Computes TOTP codes like an authenticator app.
 totp-rs.workspace = true
 # Sign the fake OIDC provider's ID tokens (HS256), and its ES256 ones with the key it publishes.
@@ -63,7 +66,7 @@ unicode-normalization.workspace = true
 # The collector the instance reports to (stats.theca.rs), started in-process by the
 # tests that read what it stored (tests/common/stats.rs): the real code, pinned to
 # its release like every repo's dependency on another (public mirror).
-theca-stats = { git = "https://github.com/theca-cloud/stats", tag = "0.1.0" }
+theca-stats = { git = "https://github.com/theca-cloud/stats", tag = "0.1.1" }
 
 [lints]
 workspace = true

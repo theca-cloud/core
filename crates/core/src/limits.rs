@@ -27,10 +27,12 @@ pub enum Limit {
     SetupIp,
     /// Members added to an organization.
     Invitations,
+    /// Error reports of the web app, relayed by the instance, from an address.
+    ErrorReportIp,
 }
 
 impl Limit {
-    pub const ALL: [Limit; 7] = [
+    pub const ALL: [Limit; 8] = [
         Limit::LoginIp,
         Limit::LoginAccount,
         Limit::Totp,
@@ -38,6 +40,7 @@ impl Limit {
         Limit::EmailIp,
         Limit::SetupIp,
         Limit::Invitations,
+        Limit::ErrorReportIp,
     ];
 
     pub fn name(self) -> &'static str {
@@ -49,6 +52,7 @@ impl Limit {
             Limit::EmailIp => "email_ip",
             Limit::SetupIp => "setup_ip",
             Limit::Invitations => "invitations",
+            Limit::ErrorReportIp => "error_report_ip",
         }
     }
 }
