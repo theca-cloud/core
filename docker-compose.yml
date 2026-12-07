@@ -6,6 +6,9 @@ name: theca-core
 services:
   postgres:
     image: postgres:18
+    # The developer's own user (scripts/dev.sh writes it to .env), so data/ can be removed
+    # without sudo (theca/computer#140).
+    user: ${HOST_USER}
     environment:
       POSTGRES_USER: ${POSTGRES_USER}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
@@ -25,6 +28,7 @@ services:
   # S3 (dev only). Config written by scripts/dev.sh (random secrets).
   garage:
     image: dxflrs/garage:v2.4.1
+    user: ${HOST_USER}
     volumes:
       - ./data/garage/garage.toml:/etc/garage.toml:ro
       - ./data/garage/meta:/var/lib/garage/meta
