@@ -463,6 +463,68 @@ pub async fn trashed_access(
     }))
 }
 
+/// The size of each of these folders the credential reaches: the sum of the
+/// current versions of the files below it, outside the trash (the folder
+/// itself may be in it, so the trash view has sizes too). A file, an unknown
+/// node, or a folder of a library out of reach is left out, as is one in a
+/// trashed library.
+///
+/// Every node is walked once, whatever the request holds: a walk stops at a
+/// folder that is requested too (`nested`), which is walked from its own seed,
+/// and its total is added to the folders above it here. One walk per requested
+/// folder would visit a node once for each requested ancestor, up to 1000
+/// times in one request.
+pub async fn sizes(
+    pool: &PgPool,
+    who: &Credential,
+    folders: &[Uuid],
+) -> sqlx::Result<Vec<api::NodeSize>> {
+    let walked = sqlx::query!(
+        r#"WITH RECURSIVE walk AS (
+               SELECT n.pk AS top, n.pk, n.is_file, n.current_version, false AS nested
+               FROM node n JOIN library_access($1) a ON a.library = n.library
+               WHERE n.uuid = ANY($2) AND NOT n.is_file
+             UNION ALL
+               SELECT w.top, c.pk, c.is_file, c.current_version,
+                      (NOT c.is_file AND c.uuid = ANY($2))
+               FROM walk w JOIN node c ON c.parent = w.pk
+               WHERE NOT w.is_file AND NOT w.nested AND c.deleted_at IS NULL
+           )
+           SELECT t.uuid AS "id!", coalesce(sum(v.size), 0)::bigint AS "own!",
+                  coalesce(array_agg(nested.uuid) FILTER (WHERE w.nested), '{}') AS "below!"
+           FROM walk w
+           JOIN node t ON t.pk = w.top
+           JOIN node nested ON nested.pk = w.pk
+           LEFT JOIN version v ON v.pk = w.current_version
+           GROUP BY t.uuid"#,
+        who.token,
+        folders
+    )
+    .fetch_all(pool)
+    .await?;
+
+    // Each folder's own part (what its walk reached) goes to it and to every
+    // requested folder above it: `above` maps a folder to the nearest one.
+    let mut above = HashMap::new();
+    for row in &walked {
+        for nested in &row.below {
+            above.insert(*nested, row.id);
+        }
+    }
+    let mut totals: HashMap<Uuid, i64> = walked.iter().map(|row| (row.id, row.own)).collect();
+    for row in &walked {
+        let mut up = above.get(&row.id);
+        while let Some(parent) = up {
+            *totals.entry(*parent).or_default() += row.own;
+            up = above.get(parent);
+        }
+    }
+    Ok(totals
+        .into_iter()
+        .map(|(id, size)| api::NodeSize { id, size })
+        .collect())
+}
+
 /// A library's trash.
 pub async fn trash_list(pool: &PgPool, library: i64) -> sqlx::Result<Vec<api::TrashEntry>> {
     sqlx::query_as!(

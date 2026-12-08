@@ -22,6 +22,7 @@ pub fn router() -> Router<AppState> {
     Router::new()
         .route("/nodes", patch(update))
         .route("/nodes/copy", post(copy))
+        .route("/nodes/sizes", post(sizes))
         .route("/nodes/trash", post(trash_nodes))
         .route("/nodes/restore", post(restore))
         .route("/nodes/{id}", get(info))
@@ -341,6 +342,23 @@ async fn copy_one(
     let name = copy.name.as_ref().map(|n| n.as_str());
     let made = actions::node::copy(state, &source, &dest, name, copy.replace).await?;
     Ok(db::node::info(&state.pool, made).await?)
+}
+
+/// The size of folders, each the sum of its files' current versions at any
+/// depth, outside the trash; a trashed folder has one too. What a credential
+/// can't read, and files, are left out of the answer. Computed at each call
+/// (one recursive query): the cost grows with what is below the folders.
+#[utoipa::path(post, path = "/api/v1/nodes/sizes", request_body = api::NodeSizes, responses(
+    (status = 200, description = "Each readable folder's size, in no particular order", body = Vec<api::NodeSize>),
+    (status = 400, description = "`batch_too_large`", body = api::ApiError),
+))]
+pub async fn sizes(
+    State(state): State<AppState>,
+    user: CurrentAccount,
+    ApiJson(req): ApiJson<api::NodeSizes>,
+) -> Result<Json<Vec<api::NodeSize>>, HttpError> {
+    batch_size(req.nodes.len())?;
+    Ok(Json(db::node::sizes(&state.pool, &user, &req.nodes).await?))
 }
 
 /// A library's trash.

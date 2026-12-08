@@ -974,6 +974,26 @@ pub struct TrashNodes {
     pub permanent: bool,
 }
 
+/// `POST /nodes/sizes`: folders whose size is wanted (at most 1000).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct NodeSizes {
+    /// The folders. A file, an unknown node or one the credential can't read
+    /// is left out of the answer.
+    pub nodes: Vec<Uuid>,
+}
+
+/// A folder's size: its files' current versions, at any depth, outside the
+/// trash (the folder itself may be in it).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct NodeSize {
+    /// The folder.
+    pub id: Uuid,
+    /// The sum of the sizes, in bytes.
+    pub size: i64,
+}
+
 /// `POST /nodes/restore`: files and folders out of the trash, each in its own
 /// transaction (at most 1000).
 #[derive(Debug, Clone, Serialize, Deserialize)]
