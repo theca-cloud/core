@@ -1,0 +1,97 @@
+{
+  "version": "1.9.0",
+  "admin": {
+    "email": "admin@upgrade.theca",
+    "password": "admin's long password",
+    "totp": null
+  },
+  "member": {
+    "email": "member-01a25663-e5a7-7105-82bc-c77b5a43e379@upgrade.theca",
+    "password": "member's long password",
+    "totp": "5TIWRKOTLTNQMBUKV3OA7YHWFAUWRSZE"
+  },
+  "organization": "01a25663-e599-7d08-a641-210b6a2bd47f",
+  "app_password": "th_c72e881fe6f76dcda8301769.657965c339750c4a9da15c5e18b460a897fd09a8ce4dbdf34b6831c0551e9a4e",
+  "libraries": [
+    {
+      "id": "01a25663-e6d7-7c7d-a210-cb5bf63a8768",
+      "name": "Docs",
+      "root": "01a25663-e6d8-7df3-9a09-647b51069c34",
+      "namespace": "01a25663-e6d1-7808-9d59-424fd449de8b",
+      "member_role": "write",
+      "listing": [
+        "notes",
+        "readme.txt"
+      ],
+      "files": [
+        {
+          "id": "01a25663-e744-7e29-b5f2-9a8df2d7d410",
+          "name": "readme.txt",
+          "parent": "01a25663-e6d8-7df3-9a09-647b51069c34",
+          "versions": [
+            {
+              "id": "01a25663-e74f-7411-85ed-d4279dbf9f6d",
+              "number": "1",
+              "author": "admin@upgrade.theca",
+              "message": "first",
+              "content": "Hello, version 1\n"
+            },
+            {
+              "id": "01a25663-e7b2-7d23-a8f4-432a31026da3",
+              "number": "2",
+              "author": "member-01a25663-e5a7-7105-82bc-c77b5a43e379@upgrade.theca",
+              "message": "second",
+              "content": "Hello, version 2\n"
+            }
+          ]
+        },
+        {
+          "id": "01a25663-e815-7ebb-8e23-90e48049b66e",
+          "name": "plan.txt",
+          "parent": "01a25663-e7ba-7af6-a79a-26f7f8c0427a",
+          "versions": [
+            {
+              "id": "01a25663-e81b-7a39-96a9-c7bde8e73510",
+              "number": "1",
+              "author": "member-01a25663-e5a7-7105-82bc-c77b5a43e379@upgrade.theca",
+              "message": "a plan",
+              "content": "The plan.\n"
+            }
+          ]
+        }
+      ],
+      "trash": [
+        "old.txt"
+      ],
+      "position": 6
+    },
+    {
+      "id": "01a25663-e6de-7840-96aa-5674535c12df",
+      "name": "Photos",
+      "root": "01a25663-e6de-7e45-b979-87d776125832",
+      "namespace": null,
+      "member_role": null,
+      "listing": [
+        "cat.txt"
+      ],
+      "files": [
+        {
+          "id": "01a25663-e8e3-7c19-9fa7-fdaa2821d944",
+          "name": "cat.txt",
+          "parent": "01a25663-e6de-7e45-b979-87d776125832",
+          "versions": [
+            {
+              "id": "01a25663-e8e8-7938-a198-05936bb8c3d9",
+              "number": "1",
+              "author": "admin@upgrade.theca",
+              "message": "meow",
+              "content": "A cat.\n"
+            }
+          ]
+        }
+      ],
+      "trash": [],
+      "position": 1
+    }
+  ]
+}

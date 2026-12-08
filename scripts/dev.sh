@@ -1,21 +1,54 @@
 #!/usr/bin/env sh
 # Starts the dev environment, writes .env and the dev secret files, migrates the DB.
-# Idempotent: run it as often as needed. Start over: rm -rf data/ .env
+# Idempotent: run it as often as needed. Start over: scripts/dev.sh --down; rm -rf data/ .env
+# --down stops this checkout's services (data/ and .env stay): do it in a worktree before
+# `git worktree remove`.
 set -eu
 cd "$(dirname "$0")/.."
+
+# A worktree has services of its own: the compose file's fixed `name:` would make it act on
+# the main checkout's containers (theca/computer#140). Its project is theca-core-<folder>,
+# written to .env on the first run; the main checkout (or a folder outside git) keeps the
+# compose file's name. Worked out before anything else, so --down never reaches the main
+# checkout's containers, whatever .env holds.
+project=$(sed -n 's/^COMPOSE_PROJECT_NAME=//p' .env 2>/dev/null || true)
+if [ -z "$project" ]; then
+    # --git-dir is the worktree's own folder in .git/worktrees/, --git-common-dir the main one
+    dirs=$(git rev-parse --path-format=absolute --git-dir --git-common-dir 2>/dev/null || true)
+    if [ -n "$dirs" ] && [ "$(echo "$dirs" | sed -n 1p)" != "$(echo "$dirs" | sed -n 2p)" ]; then
+        project=theca-core-$(basename "$PWD")
+    fi
+fi
+[ -z "$project" ] || export COMPOSE_PROJECT_NAME=$project
+# The containers writing data/ run as the developer, so data/ can be removed without sudo.
+host_user=$(id -u):$(id -g)
+export HOST_USER=$host_user
+
+if [ "${1:-}" = --down ]; then
+    docker compose down
+    exit 0
+fi
 
 if ! command -v sqlx >/dev/null 2>&1; then
     echo "sqlx-cli is missing: cargo install --locked sqlx-cli --no-default-features --features postgres,rustls" >&2
     exit 1
 fi
 
+# Host ports bound by a container, running or not: a stopped worktree's services keep theirs.
+ids=$(docker ps -aq)
+bound=" "
+if [ -n "$ids" ]; then
+    # (unquoted on purpose: one argument per container id)
+    bound=" $(docker inspect --format '{{range $p, $b := .HostConfig.PortBindings}}{{range $b}}{{.HostPort}} {{end}}{{end}}' $ids | tr '\n' ' ') "
+fi
+
 # A host port: the one .env has, else `default` or the next free one (another
-# project may hold it), kept in .env from then on.
+# project, a stopped worktree's services, may hold it), kept in .env from then on.
 port() {
     value=$(sed -n "s/^$1=//p" .env 2>/dev/null || true)
     if [ -z "$value" ]; then
         value=$2
-        while nc -z 127.0.0.1 "$value" 2>/dev/null; do
+        while nc -z 127.0.0.1 "$value" 2>/dev/null || [ "${bound#*" $value "}" != "$bound" ]; do
             value=$((value + 1))
         done
     fi
@@ -72,8 +105,11 @@ admin_token = "$(openssl rand -base64 32)"
 TOML
 fi
 
-cat > .env <<ENV
-# Written by scripts/dev.sh. Ports: edit them here, then run it again.
+{
+    echo "# Written by scripts/dev.sh. Ports: edit them here, then run it again."
+    [ -z "$project" ] || echo "COMPOSE_PROJECT_NAME=$project"
+    cat <<ENV
+HOST_USER=$host_user
 POSTGRES_PORT=$postgres_port
 S3_PORT=$garage_port
 GARAGE_WEBUI_PORT=$garage_webui_port
@@ -103,6 +139,17 @@ S3_TEST_BUCKET=theca
 S3_TEST_ACCESS_KEY_FILE=$PWD/data/secrets/s3_access_key
 S3_TEST_SECRET_KEY_FILE=$PWD/data/secrets/s3_secret_key
 ENV
+} > .env
+
+# A data/ made by containers that ran as root or as postgres (before HOST_USER) is the
+# developer's from now on: stop the services, hand it over (the Postgres image is the one
+# compose uses, so it is here already; Garage's has no shell), and start as usual. The data
+# is kept. A folder the developer can't read is another owner's too: find's error counts.
+if [ -d data ] && [ -n "$(find data ! -user "$(id -u)" 2>&1 | head -n 1)" ]; then
+    docker compose down
+    docker run --rm -v "$PWD/data:/data" --entrypoint chown postgres:18 -R "$host_user" /data
+fi
+mkdir -p data/postgres data/garage/meta data/garage/data
 
 # GlitchTip keeps its data in a database of its own, which must exist before it starts
 docker compose up -d --wait postgres

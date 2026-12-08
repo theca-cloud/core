@@ -1,6 +1,21 @@
 # Changelog
 
 Every release of `core`: the server, `@theca/client`, `openapi.json`.
+## [1.9.0] - 2026-12-08
+
+### Features
+
+- **files**: POST /nodes/sizes answers the size of folders (theca/core#31)
+
+### Fixes
+
+- **deps**: Update pin-project-lite 0.2.17 to 0.2.19, yanked
+- **dev**: A worktree's scripts/dev.sh starts services of its own
+
+### Documentation
+
+- **password**: Say why the scorer is a crate of its own
+
 ## [1.8.0] - 2026-12-01
 
 ### Features

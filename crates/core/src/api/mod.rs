@@ -126,6 +126,7 @@ impl AppState {
         nodes::tree,
         nodes::ignore_files,
         nodes::update,
+        nodes::sizes,
         nodes::trash_nodes,
         nodes::copy,
         nodes::trash,

@@ -5,6 +5,8 @@
 
 include!("common/harness.rs");
 
+use std::collections::HashMap;
+
 async fn fs_world(pool: PgPool) -> World {
     world(Kind::Filesystem, pool).await
 }
@@ -83,6 +85,14 @@ impl Client {
     /// The size of a file's current version.
     async fn size(&self, file: Uuid) -> i64 {
         self.info(file).await.unwrap().size.unwrap()
+    }
+
+    /// `POST /nodes/sizes`: each answered folder's size, by id.
+    async fn sizes(&self, nodes: &[Uuid]) -> Result<HashMap<Uuid, i64>, Failure> {
+        let answered: Vec<api::NodeSize> = self
+            .json("POST", "/api/v1/nodes/sizes", &json!({ "nodes": nodes }))
+            .await?;
+        Ok(answered.into_iter().map(|s| (s.id, s.size)).collect())
     }
 
     async fn versions(&self, file: Uuid) -> Vec<api::Version> {
@@ -1249,4 +1259,146 @@ async fn ignore_files_above_a_folder(pool: PgPool) {
         .await
         .unwrap_err();
     assert_eq!(status, StatusCode::NOT_FOUND);
+}
+
+#[sqlx::test]
+async fn sizes_sum_the_current_versions(pool: PgPool) {
+    let w = fs_world(pool).await;
+    let mut alice = w.as_user(1).await;
+    let docs = alice.create_library("Docs").await;
+    let a = alice.mkdir(docs.root, "A").await;
+    let sub = alice.mkdir(a, "sub").await;
+    let empty = alice.mkdir(a, "empty").await;
+    let x = alice.file(&docs, a, "x.txt", &data(100, 1)).await;
+    alice.file(&docs, sub, "y.txt", &data(200, 2)).await;
+    alice.file(&docs, sub, "z.txt", &data(300, 3)).await;
+    // A new version replaces the old one in the sum: 150, not 250.
+    alice
+        .upload(&docs, json!({ "file": x }), &data(150, 9))
+        .await
+        .unwrap();
+    assert_eq!(alice.versions(x).await.len(), 2);
+
+    let sizes = alice.sizes(&[a, sub, empty, docs.root]).await.unwrap();
+    assert_eq!(sizes[&a], 650);
+    assert_eq!(sizes[&sub], 500);
+    assert_eq!(sizes[&empty], 0);
+    assert_eq!(sizes[&docs.root], 650);
+    assert_eq!(sizes.len(), 4);
+}
+
+#[sqlx::test]
+async fn sizes_leave_out_the_trash(pool: PgPool) {
+    let w = fs_world(pool).await;
+    let mut alice = w.as_user(1).await;
+    let docs = alice.create_library("Docs").await;
+    let a = alice.mkdir(docs.root, "A").await;
+    let sub = alice.mkdir(a, "sub").await;
+    let deep = alice.mkdir(sub, "deep").await;
+    alice.file(&docs, a, "x.txt", &data(100, 1)).await;
+    alice.file(&docs, sub, "y.txt", &data(200, 2)).await;
+    let z = alice.file(&docs, deep, "z.txt", &data(300, 3)).await;
+    assert_eq!(alice.sizes(&[a]).await.unwrap()[&a], 600);
+
+    // A file trashed deep inside: not counted.
+    alice.trash(z).await;
+    let sizes = alice.sizes(&[a, deep]).await.unwrap();
+    assert_eq!((sizes[&a], sizes[&deep]), (300, 0));
+
+    // A folder trashed with its subtree: not counted by its ancestors, but it
+    // still has a size of its own, without what was trashed inside it before
+    // (z): 200.
+    alice.trash(sub).await;
+    let sizes = alice.sizes(&[a, sub]).await.unwrap();
+    assert_eq!((sizes[&a], sizes[&sub]), (100, 200));
+
+    // Restored, it counts again.
+    alice.restore(sub).await.unwrap();
+    assert_eq!(alice.sizes(&[a]).await.unwrap()[&a], 300);
+}
+
+#[sqlx::test]
+async fn sizes_answer_only_readable_folders(pool: PgPool) {
+    let w = fs_world(pool).await;
+    let mut alice = w.as_user(1).await;
+    let docs = alice.create_library("Docs").await;
+    let a = alice.mkdir(docs.root, "A").await;
+    let file = alice.file(&docs, a, "x.txt", &data(100, 1)).await;
+
+    // A file, an unknown id: left out, not an error.
+    let sizes = alice.sizes(&[a, file, Uuid::now_v7()]).await.unwrap();
+    assert_eq!(sizes, HashMap::from([(a, 100)]));
+
+    // Not a member: nothing, as if the folder didn't exist. A read-only
+    // member gets them.
+    let bob = w.as_user(2).await;
+    assert!(bob.sizes(&[a]).await.unwrap().is_empty());
+    w.add_member(docs.id, 2, "read").await;
+    assert_eq!(bob.sizes(&[a]).await.unwrap(), HashMap::from([(a, 100)]));
+
+    // Another organization's account.
+    let carol = w.as_user(3).await;
+    assert!(carol.sizes(&[a]).await.unwrap().is_empty());
+
+    // A trashed library is out of reach, like everything in it.
+    let (status, _) = alice
+        .call(
+            "DELETE",
+            &format!("/api/v1/libraries/{}", docs.id),
+            None,
+            true,
+        )
+        .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    assert!(alice.sizes(&[a]).await.unwrap().is_empty());
+}
+
+#[sqlx::test]
+async fn sizes_batches_are_limited(pool: PgPool) {
+    let w = fs_world(pool).await;
+    let alice = w.as_user(1).await;
+    let ids = |n: usize| (0..n).map(|_| Uuid::now_v7()).collect::<Vec<_>>();
+    assert!(alice.sizes(&ids(1000)).await.unwrap().is_empty());
+    let refused = alice.sizes(&ids(1001)).await.unwrap_err();
+    assert_eq!(
+        code(refused),
+        (StatusCode::BAD_REQUEST, "batch_too_large".into())
+    );
+}
+
+#[sqlx::test]
+async fn sizes_of_folders_requested_with_their_ancestors(pool: PgPool) {
+    let w = fs_world(pool).await;
+    let mut alice = w.as_user(1).await;
+    let docs = alice.create_library("Docs").await;
+    let a = alice.mkdir(docs.root, "A").await;
+    let sub = alice.mkdir(a, "sub").await;
+    let deep = alice.mkdir(sub, "deep").await;
+    let other = alice.mkdir(a, "other").await;
+    alice.file(&docs, a, "a.txt", &data(10, 1)).await;
+    alice.file(&docs, sub, "s.txt", &data(200, 2)).await;
+    alice.file(&docs, deep, "d.txt", &data(3000, 3)).await;
+    alice.file(&docs, other, "o.txt", &data(40_000, 4)).await;
+
+    // A chain, a sibling, an id twice, the root: each folder's own total, whatever
+    // else the request holds above or below it.
+    let all = [a, sub, deep, other, a, docs.root];
+    let sizes = alice.sizes(&all).await.unwrap();
+    assert_eq!(sizes.len(), 5);
+    assert_eq!(sizes[&deep], 3000);
+    assert_eq!(sizes[&sub], 3200);
+    assert_eq!(sizes[&other], 40_000);
+    assert_eq!(sizes[&a], 43_210);
+    assert_eq!(sizes[&docs.root], 43_210);
+    // The same answer for a folder asked alone.
+    assert_eq!(alice.sizes(&[a]).await.unwrap()[&a], 43_210);
+
+    // A trashed folder in the middle of the chain: the folders above leave it out
+    // (and what is below it), it keeps its own, and so does what is below it.
+    alice.trash(sub).await;
+    let sizes = alice.sizes(&all).await.unwrap();
+    assert_eq!(sizes[&a], 40_010);
+    assert_eq!(sizes[&docs.root], 40_010);
+    assert_eq!(sizes[&sub], 3200);
+    assert_eq!(sizes[&deep], 3000);
 }

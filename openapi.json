@@ -7,7 +7,7 @@
       "name": "AGPL-3.0-only",
       "identifier": "AGPL-3.0-only"
     },
-    "version": "1.8.0"
+    "version": "1.9.0"
   },
   "paths": {
     "/api/health": {
@@ -3562,6 +3562,50 @@
         }
       }
     },
+    "/api/v1/nodes/sizes": {
+      "post": {
+        "tags": [
+          "nodes"
+        ],
+        "summary": "The size of folders, each the sum of its files' current versions at any\ndepth, outside the trash; a trashed folder has one too. What a credential\ncan't read, and files, are left out of the answer. Computed at each call\n(one recursive query): the cost grows with what is below the folders.",
+        "operationId": "sizes",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NodeSizes"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Each readable folder's size, in no particular order",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/NodeSize"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`batch_too_large`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/nodes/trash": {
       "post": {
         "tags": [
@@ -6900,6 +6944,43 @@
             "format": "int32",
             "description": "With `error`: its HTTP status, as a call of its own would have answered.",
             "minimum": 0
+          }
+        }
+      },
+      "NodeSize": {
+        "type": "object",
+        "description": "A folder's size: its files' current versions, at any depth, outside the\ntrash (the folder itself may be in it).",
+        "required": [
+          "id",
+          "size"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The folder."
+          },
+          "size": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The sum of the sizes, in bytes."
+          }
+        }
+      },
+      "NodeSizes": {
+        "type": "object",
+        "description": "`POST /nodes/sizes`: folders whose size is wanted (at most 1000).",
+        "required": [
+          "nodes"
+        ],
+        "properties": {
+          "nodes": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "The folders. A file, an unknown node or one the credential can't read\nis left out of the answer."
           }
         }
       },
