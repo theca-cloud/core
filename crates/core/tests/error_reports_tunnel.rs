@@ -148,6 +148,55 @@ async fn a_browsers_error_arrives_in_the_web_project_redacted_under_the_instance
     assert!(events[0]["contexts"].is_null(), "{text}");
 }
 
+/// A modified browser can put text in every field of the protocol (theca/core#56): what the
+/// web app doesn't send never reaches the tracker, and the release is the instance's own.
+#[sqlx::test]
+async fn what_a_modified_browser_puts_outside_what_the_web_app_sends_never_arrives(pool: PgPool) {
+    let _turn = ONE_AT_A_TIME.lock().await;
+    let r = relay(&pool, false).await;
+    let app = router(r.state.clone());
+    let marker = marker();
+    let event = json!({
+        "event_id": uuid::Uuid::new_v4().simple().to_string(),
+        "timestamp": chrono::Utc::now().timestamp(),
+        "platform": "LEAK-platform",
+        "level": "error",
+        "exception": { "values": [{
+            "type": "Error",
+            "value": format!("{marker} failed"),
+            "module": "LEAK-module",
+        }] },
+        "release": "LEAK-release",
+        "environment": "LEAK-environment",
+        "dist": "LEAK-dist",
+        "fingerprint": ["LEAK-fingerprint"],
+        "logger": "LEAK-logger",
+        "modules": { "LEAK-module": "1.0" },
+        "tags": { "LEAK-tag": "LEAK-value" },
+        "extra": { "LEAK-extra": "LEAK-value" },
+        "contexts": {
+            "device": { "name": "LEAK-device" },
+            "browser": { "name": "LEAK-browser" },
+            "custom": { "LEAK-custom": "LEAK-value" },
+        },
+        "sdk": { "name": "LEAK-sdk", "version": "0" },
+        "transaction": "alice@LEAK-example.com",
+    })
+    .to_string();
+    let body = envelope("https://key@errors.example.org/1", &[(EVENT, &event)]);
+    assert_eq!(post(&app, "1.2.3.4", body).await, StatusCode::NO_CONTENT);
+    flush_client(&r.client);
+
+    let events = r.tracker.wait_for_events(&r.project, 1, 20).await;
+    assert_eq!(events.len(), 1, "{events:?}");
+    let text = events[0].to_string();
+    // It arrived, and with what the web app sends...
+    assert!(text.contains(&marker), "{text}");
+    // ...and nothing else, the release being this server's own
+    assert!(!text.contains("LEAK"), "{text}");
+    assert!(text.contains("web-test"), "{text}");
+}
+
 #[sqlx::test]
 async fn an_envelope_naming_another_dsn_still_lands_in_the_web_project(pool: PgPool) {
     let _turn = ONE_AT_A_TIME.lock().await;
