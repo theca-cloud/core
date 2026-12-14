@@ -112,6 +112,11 @@ pub fn key(name: &str) -> String {
             'İ' => key.push('i'),
             // New in Unicode 17, which PostgreSQL 18 doesn't know: unchanged.
             '\u{A7CE}' | '\u{A7D2}' | '\u{A7D4}' | '\u{16EA0}'..='\u{16EB8}' => key.push(c),
+            // Cased letters Rust 1.100's Unicode has and PostgreSQL 18's doesn't: unchanged.
+            '\u{A7DD}' | '\u{A7E2}' | '\u{AB6C}' | '\u{AB6D}' | '\u{1DF40}' | '\u{1DF48}'
+            | '\u{1DF4A}' | '\u{1DF4D}' | '\u{1DF51}' | '\u{1DF68}' | '\u{1DF6A}' | '\u{1DF6C}'
+            | '\u{1DF6E}' | '\u{1DF72}' | '\u{1DF74}' | '\u{1DF76}' | '\u{1DF78}' | '\u{1DF7A}'
+            | '\u{1DF7C}' | '\u{1DF7E}' => key.push(c),
             c => key.extend(c.to_lowercase()),
         }
     }

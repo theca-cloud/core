@@ -5,10 +5,12 @@
 //! `sync` keeps them in line with the database.
 
 use std::sync::{Arc, PoisonError, RwLock};
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 
 use chrono::{DateTime, Utc};
-use sentry::protocol::{Breadcrumb, Context, Event, Stacktrace, User, Value};
+use sentry::protocol::{
+    Breadcrumb, Context, Event, Exception, Frame, LogEntry, Mechanism, Stacktrace, User, Value,
+};
 use sentry::{ClientOptions, Transport, TransportFactory, TransportOptions};
 use tracing_subscriber::filter::{FilterFn, Filtered, filter_fn};
 use tracing_subscriber::layer::Layer;
@@ -97,8 +99,10 @@ impl ErrorReports {
     }
 }
 
-/// The id the reports carry, and when it was made. `None`: the reports are off.
-static REPORTER: RwLock<Option<(Uuid, DateTime<Utc>)>> = RwLock::new(None);
+/// What the reports are let out by while they are on: the id they carry, when it was made, and
+/// when this process saw the reports turned on (what was logged before it, while they were off,
+/// is not theirs to carry). `None`: the reports are off.
+static REPORTER: RwLock<Option<(Uuid, DateTime<Utc>, SystemTime)>> = RwLock::new(None);
 
 static SYNC: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
@@ -117,7 +121,10 @@ pub async fn sync(state: &AppState) -> sqlx::Result<()> {
         db::error_reporter::forget(&state.pool).await?;
         None
     };
-    *REPORTER.write().unwrap_or_else(PoisonError::into_inner) = reporter;
+    let mut current = REPORTER.write().unwrap_or_else(PoisonError::into_inner);
+    // The count starts when they go from off to on, not again at each `sync` while they stay on
+    let on_since = current.map_or_else(SystemTime::now, |(_, _, since)| since);
+    *current = reporter.map(|(id, created)| (id, created, on_since));
     Ok(())
 }
 
@@ -170,12 +177,107 @@ pub fn init(dsn: Option<&str>, release: String) -> Option<Arc<sentry::Client>> {
 /// is nothing. Nothing waits for the tracker: the client queues, and drops what it can't.
 pub fn relay(web: &sentry::Client, body: &[u8]) {
     for payload in events_of(body) {
-        if let Ok(mut event) = serde_json::from_slice::<Event<'static>>(payload) {
-            // The tag that lets an admin's test out at once is the admin's: a browser's
-            // event can't have it
-            event.tags.remove(TEST_TAG);
-            web.capture_event(event, None);
+        if let Ok(event) = serde_json::from_slice::<Event<'static>>(payload) {
+            // Only what the web app sends is kept: not the tag that lets an admin's test out
+            // at once either, which is the admin's
+            web.capture_event(from_browser(event), None);
         }
+    }
+}
+
+/// What the instance keeps of an event a browser sent (wiki: Statistics and error reports): an
+/// allowlist of what our web app sends (its error, the frames of its stack, the page's route
+/// pattern, a message), each text redacted, in an event made here, so that a field a browser
+/// puts anywhere else (a tag, a context, a fingerprint, the `release`...) or one a later SDK
+/// adds is dropped. The `release` and the `environment` are left empty: the client fills in the
+/// instance's own.
+pub fn from_browser(sent: Event<'static>) -> Event<'static> {
+    let exception: Vec<Exception> = sent
+        .exception
+        .values
+        .into_iter()
+        .map(|exception| Exception {
+            ty: text(exception.ty),
+            value: exception.value.map(text),
+            mechanism: exception.mechanism.map(|mechanism| Mechanism {
+                ty: text(mechanism.ty),
+                handled: mechanism.handled,
+                synthetic: mechanism.synthetic,
+                ..Mechanism::default()
+            }),
+            stacktrace: exception.stacktrace.map(|stacktrace| Stacktrace {
+                frames: stacktrace
+                    .frames
+                    .into_iter()
+                    .map(|frame| Frame {
+                        filename: frame.filename.map(|name| text(basename(&name))),
+                        function: frame.function.map(text),
+                        lineno: frame.lineno,
+                        colno: frame.colno,
+                        in_app: frame.in_app,
+                        ..Frame::default()
+                    })
+                    .collect(),
+                ..Stacktrace::default()
+            }),
+            ..Exception::default()
+        })
+        .collect();
+    Event {
+        event_id: sent.event_id,
+        level: sent.level,
+        timestamp: sent.timestamp,
+        platform: "javascript".into(),
+        message: sent.message.map(text),
+        transaction: sent.transaction.filter(|name| is_route_pattern(name)),
+        logentry: sent.logentry.map(|entry| {
+            let mut params = entry.params;
+            params.iter_mut().for_each(value);
+            LogEntry {
+                message: text(entry.message),
+                params,
+            }
+        }),
+        exception: exception.into(),
+        ..Event::default()
+    }
+}
+
+/// Whether a transaction is a route pattern as SvelteKit names them (`/admin/settings`,
+/// `/[org=uuid]/[lib=uuid]/[[node=uuid]]`, `/[...rest]`): `/`, or `/`-separated segments, each
+/// word characters or one parameter, at most 200 characters. `redact` can't be used on it (a
+/// route is a path to it), and a path, an address or an email is none of these.
+fn is_route_pattern(name: &str) -> bool {
+    fn word(s: &str) -> bool {
+        !s.is_empty()
+            && s.bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+    }
+    /// `name`, `name=matcher` or `...name`, once its brackets are off.
+    fn parameter(s: &str) -> bool {
+        let s = s.strip_prefix("...").unwrap_or(s);
+        match s.split_once('=') {
+            Some((name, matcher)) => word(name) && word(matcher),
+            None => word(s),
+        }
+    }
+    fn segment(s: &str) -> bool {
+        let inner = s
+            .strip_prefix("[[")
+            .and_then(|s| s.strip_suffix("]]"))
+            .or_else(|| s.strip_prefix('[').and_then(|s| s.strip_suffix(']')));
+        match inner {
+            Some(inner) => parameter(inner),
+            None => word(s),
+        }
+    }
+    if name.len() > 200 {
+        return false;
+    }
+    match name.strip_prefix('/') {
+        Some("") => true,
+        Some(rest) => rest.split('/').all(segment),
+        None => false,
     }
 }
 
@@ -280,11 +382,19 @@ impl TransportFactory for Transports {
 }
 
 /// What the SDK calls on every event: it leaves while the reports are on and the id is a day
-/// old (an admin's own test, tagged, leaves at once), sanitised.
+/// old (an admin's own test, tagged, leaves at once), sanitised, with the breadcrumbs of the
+/// time the reports were on only (the SDK records them whatever the switch says).
 pub fn before_send(event: Event<'static>) -> Option<Event<'static>> {
-    let (id, since) = (*REPORTER.read().unwrap_or_else(PoisonError::into_inner))?;
+    let (id, since, on_since) = (*REPORTER.read().unwrap_or_else(PoisonError::into_inner))?;
     let test = event.tags.contains_key(TEST_TAG);
-    (test || quiet_period_over(since)).then(|| sanitize(event, id))
+    (test || quiet_period_over(since)).then(|| {
+        let mut event = sanitize(event, id);
+        event
+            .breadcrumbs
+            .values
+            .retain(|crumb| crumb.timestamp >= on_since);
+        event
+    })
 }
 
 /// The tag of an admin's test report.

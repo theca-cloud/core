@@ -167,6 +167,438 @@ fn a_browsers_event_keeps_nothing_of_its_page() {
     assert!(json.contains("crates/core/src/jobs.rs"), "{json}");
 }
 
+/// A browser's event with a value in every field the protocol has, the ones our web app sends
+/// and all the others (`LEAK` marks what must not survive), and every kind of context.
+fn a_browsers_event_with_every_field() -> Event<'static> {
+    use sentry::protocol::{
+        AppContext, BrowserContext, Context, DeviceContext, Exception, Frame, GpuContext, LogEntry,
+        Mechanism, OsContext, OtelContext, ResponseContext, RuntimeContext, Stacktrace, Thread,
+        Value,
+    };
+    let leak = |what: &str| format!("LEAK-{what}");
+    let mut event = Event {
+        event_id: uuid::Uuid::from_u128(0xabcd),
+        level: sentry::Level::Warning,
+        fingerprint: vec![leak("fingerprint").into()].into(),
+        culprit: Some(leak("culprit")),
+        transaction: Some("/[org=uuid]/[lib=uuid]".into()),
+        message: Some("cannot open /home/alice/Photos/a.jpg for alice@example.com".into()),
+        logentry: Some(LogEntry {
+            message: "opened %s".into(),
+            params: vec![Value::String("/home/alice/b.txt".into())],
+        }),
+        logger: Some(leak("logger")),
+        platform: leak("platform").into(),
+        server_name: Some(leak("server_name").into()),
+        release: Some(leak("release").into()),
+        dist: Some(leak("dist").into()),
+        environment: Some(leak("environment").into()),
+        user: Some(User {
+            id: Some(leak("user")),
+            ..Default::default()
+        }),
+        request: Some(sentry::protocol::Request {
+            url: Some("https://alice.example.com/LEAK-request".parse().unwrap()),
+            ..Default::default()
+        }),
+        stacktrace: Some(Stacktrace {
+            frames: vec![Frame {
+                function: Some(leak("stacktrace")),
+                ..Default::default()
+            }],
+            ..Default::default()
+        }),
+        template: Some(sentry::protocol::TemplateInfo {
+            filename: Some(leak("template")),
+            ..Default::default()
+        }),
+        ..Default::default()
+    };
+    event
+        .modules
+        .insert(leak("module-name"), leak("module-version"));
+    event.tags.insert(leak("tag-key"), leak("tag-value"));
+    event.extra.insert(leak("extra-key"), leak("extra").into());
+    event.breadcrumbs.values.push(sentry::protocol::Breadcrumb {
+        category: Some(leak("crumb-category")),
+        message: Some(leak("crumb")),
+        ..Default::default()
+    });
+    event.threads.values.push(Thread {
+        name: Some(leak("thread")),
+        ..Default::default()
+    });
+    event.sdk = Some(std::borrow::Cow::Owned(sentry::protocol::ClientSdkInfo {
+        name: leak("sdk-name"),
+        version: leak("sdk-version"),
+        integrations: vec![leak("sdk-integration")],
+        packages: vec![],
+    }));
+    event.debug_meta = std::borrow::Cow::Owned(sentry::protocol::DebugMeta {
+        sdk_info: Some(sentry::protocol::SystemSdkInfo {
+            sdk_name: leak("debug-meta"),
+            version_major: 1,
+            version_minor: 0,
+            version_patchlevel: 0,
+        }),
+        images: vec![],
+    });
+    let other = |what: &str| -> sentry::protocol::Map<String, Value> {
+        [(what.to_owned(), leak(what).into())].into()
+    };
+    for (name, context) in [
+        (
+            "device",
+            Context::Device(Box::new(DeviceContext {
+                name: Some(leak("device")),
+                ..Default::default()
+            })),
+        ),
+        (
+            "os",
+            Context::Os(Box::new(OsContext {
+                name: Some(leak("os")),
+                ..Default::default()
+            })),
+        ),
+        (
+            "runtime",
+            Context::Runtime(Box::new(RuntimeContext {
+                name: Some(leak("runtime")),
+                ..Default::default()
+            })),
+        ),
+        (
+            "app",
+            Context::App(Box::new(AppContext {
+                app_name: Some(leak("app")),
+                ..Default::default()
+            })),
+        ),
+        (
+            "browser",
+            Context::Browser(Box::new(BrowserContext {
+                name: Some(leak("browser")),
+                ..Default::default()
+            })),
+        ),
+        (
+            "gpu",
+            Context::Gpu(Box::new(GpuContext {
+                name: leak("gpu"),
+                ..Default::default()
+            })),
+        ),
+        (
+            "otel",
+            Context::Otel(Box::new(OtelContext {
+                attributes: other("otel"),
+                ..Default::default()
+            })),
+        ),
+        (
+            "response",
+            Context::Response(Box::new(ResponseContext {
+                cookies: Some(leak("response")),
+                ..Default::default()
+            })),
+        ),
+        ("other", Context::Other(other("other"))),
+    ] {
+        event.contexts.insert(name.into(), context);
+    }
+    let mut mechanism = Mechanism {
+        ty: "onerror".into(),
+        description: Some(leak("mechanism-description")),
+        help_link: Some("https://example.com/LEAK-help".parse().unwrap()),
+        handled: Some(false),
+        synthetic: Some(true),
+        ..Default::default()
+    };
+    mechanism.data = other("mechanism-data");
+    event.exception.values.push(Exception {
+        ty: "TypeError".into(),
+        value: Some("cannot read /home/alice/c.txt".into()),
+        module: Some(leak("exception-module")),
+        stacktrace: Some(Stacktrace {
+            frames: vec![Frame {
+                function: Some("render".into()),
+                symbol: Some(leak("frame-symbol")),
+                module: Some(leak("frame-module")),
+                package: Some(leak("frame-package")),
+                filename: Some("https://alice.example.com/_app/immutable/x.js?v=abc".into()),
+                abs_path: Some(leak("frame-abs-path")),
+                lineno: Some(3),
+                colno: Some(14),
+                pre_context: vec![leak("frame-pre")],
+                context_line: Some(leak("frame-line")),
+                post_context: vec![leak("frame-post")],
+                in_app: Some(true),
+                vars: other("frame-vars"),
+                ..Default::default()
+            }],
+            frames_omitted: Some((1, 2)),
+            registers: [(leak("register"), 1_u64.into())].into(),
+        }),
+        raw_stacktrace: Some(Stacktrace {
+            frames: vec![Frame {
+                function: Some(leak("raw-stacktrace")),
+                ..Default::default()
+            }],
+            ..Default::default()
+        }),
+        thread_id: Some(1_u32.into()),
+        mechanism: Some(mechanism),
+    });
+    event
+}
+
+/// What a relayed browser event keeps is what our web app sends and nothing else (an
+/// allowlist: a field a later SDK adds is dropped), whatever the protocol lets a browser put
+/// in the others (theca/core#56).
+#[test]
+fn a_relayed_event_keeps_only_what_our_web_app_sends_and_redacts_it() {
+    let sent = a_browsers_event_with_every_field();
+    let kept = errors::from_browser(sent.clone());
+    let json = serde_json::to_value(&kept).unwrap();
+    let text = json.to_string();
+
+    // Nothing of the other fields, and nothing under a key the web app never sends
+    assert!(!text.contains("LEAK"), "{text}");
+    let keys = |value: &serde_json::Value| -> Vec<String> {
+        let mut keys: Vec<String> = value.as_object().unwrap().keys().cloned().collect();
+        keys.sort();
+        keys
+    };
+    assert_eq!(
+        keys(&json),
+        [
+            "event_id",
+            "exception",
+            "level",
+            "logentry",
+            "message",
+            "platform",
+            "timestamp",
+            "transaction"
+        ],
+        "{text}"
+    );
+    let exception = &json["exception"]["values"][0];
+    assert_eq!(
+        keys(exception),
+        ["mechanism", "stacktrace", "type", "value"],
+        "{text}"
+    );
+    assert_eq!(
+        keys(&exception["mechanism"]),
+        ["handled", "synthetic", "type"],
+        "{text}"
+    );
+    assert_eq!(keys(&exception["stacktrace"]), ["frames"], "{text}");
+    assert_eq!(
+        keys(&exception["stacktrace"]["frames"][0]),
+        ["colno", "filename", "function", "in_app", "lineno"],
+        "{text}"
+    );
+
+    // What it keeps, as it was sent...
+    assert_eq!(kept.event_id, sent.event_id);
+    assert_eq!(kept.level, sent.level);
+    assert_eq!(kept.timestamp, sent.timestamp);
+    assert_eq!(kept.platform, "javascript");
+    assert_eq!(kept.transaction.as_deref(), Some("/[org=uuid]/[lib=uuid]"));
+    let mechanism = kept.exception.values[0].mechanism.as_ref().unwrap();
+    assert_eq!(
+        (
+            mechanism.ty.as_str(),
+            mechanism.handled,
+            mechanism.synthetic
+        ),
+        ("onerror", Some(false), Some(true))
+    );
+    let frame = &kept.exception.values[0].stacktrace.as_ref().unwrap().frames[0];
+    assert_eq!(frame.filename.as_deref(), Some("x.js"));
+    assert_eq!(frame.function.as_deref(), Some("render"));
+    assert_eq!(
+        (frame.lineno, frame.colno, frame.in_app),
+        (Some(3), Some(14), Some(true))
+    );
+    assert_eq!(kept.exception.values[0].ty, "TypeError");
+
+    // ...and what it redacts
+    assert!(!text.contains("alice"), "{text}");
+    assert!(!text.contains("example.com"), "{text}");
+    assert!(
+        kept.message.as_deref().unwrap().contains("[redacted]"),
+        "{text}"
+    );
+    assert!(
+        kept.exception.values[0]
+            .value
+            .as_deref()
+            .unwrap()
+            .contains("[redacted]"),
+        "{text}"
+    );
+    assert_eq!(
+        kept.logentry.as_ref().unwrap().params,
+        [sentry::protocol::Value::String("[redacted]".into())]
+    );
+}
+
+/// Every text a relayed event keeps goes through `redact`, each one on its own: the first test
+/// above feeds the exception's type, the mechanism's, a frame's function and the log entry's
+/// message words that `redact` leaves alone.
+#[test]
+fn a_relayed_event_redacts_every_text_it_keeps() {
+    use sentry::protocol::{Exception, Frame, LogEntry, Mechanism, Stacktrace};
+    let path = "/home/alice/Photos/a.jpg";
+    // One event per text, so that a `redact` missing on one of them shows on its own
+    let with_exception = |exception: Exception| {
+        let mut event = Event::default();
+        event.exception.values.push(exception);
+        event
+    };
+    let with_frame = |frame: Frame| {
+        with_exception(Exception {
+            stacktrace: Some(Stacktrace {
+                frames: vec![frame],
+                ..Default::default()
+            }),
+            ..Default::default()
+        })
+    };
+    let events = [
+        (
+            "message",
+            Event {
+                message: Some(path.into()),
+                ..Default::default()
+            },
+        ),
+        (
+            "log entry",
+            Event {
+                logentry: Some(LogEntry {
+                    message: path.into(),
+                    params: vec![],
+                }),
+                ..Default::default()
+            },
+        ),
+        (
+            "log entry's parameter",
+            Event {
+                logentry: Some(LogEntry {
+                    message: String::new(),
+                    params: vec![path.into()],
+                }),
+                ..Default::default()
+            },
+        ),
+        (
+            "exception type",
+            with_exception(Exception {
+                ty: path.into(),
+                ..Default::default()
+            }),
+        ),
+        (
+            "exception value",
+            with_exception(Exception {
+                value: Some(path.into()),
+                ..Default::default()
+            }),
+        ),
+        (
+            "mechanism type",
+            with_exception(Exception {
+                mechanism: Some(Mechanism {
+                    ty: path.into(),
+                    ..Default::default()
+                }),
+                ..Default::default()
+            }),
+        ),
+        (
+            "frame function",
+            with_frame(Frame {
+                function: Some(path.into()),
+                ..Default::default()
+            }),
+        ),
+        // No folder to cut: it is the redaction that has to take it
+        (
+            "frame file name",
+            with_frame(Frame {
+                filename: Some("alice@example.com".into()),
+                ..Default::default()
+            }),
+        ),
+    ];
+    for (what, event) in events {
+        let json = serde_json::to_string(&errors::from_browser(event)).unwrap();
+        assert!(
+            json.contains("[redacted]") && !json.contains("alice"),
+            "the {what} was kept as sent: {json}"
+        );
+    }
+}
+
+/// The web app names the page by its route pattern (`web/src/lib/report.ts`), which the
+/// instance keeps as it is when it is one and drops otherwise: `redact` takes a route for a
+/// path, and a path, an address or an email has no place there.
+#[test]
+fn a_relayed_transaction_is_a_route_pattern_or_nothing() {
+    let kept = |transaction: &str| {
+        errors::from_browser(Event {
+            transaction: Some(transaction.into()),
+            ..Default::default()
+        })
+        .transaction
+    };
+    for route in [
+        "/",
+        "/admin/settings",
+        "/[org=uuid]/[lib=uuid]",
+        "/[org=uuid]/[lib=uuid]/[[node=uuid]]",
+        "/[...rest]",
+        "/[[lang]]/files",
+        "/[[lang]]/[...rest]",
+        "/shared-with-me/[token]",
+        "/a_b/c-d",
+    ] {
+        assert_eq!(kept(route).as_deref(), Some(route));
+    }
+    let too_long = format!("/{}", "a".repeat(200));
+    for hostile in [
+        "",
+        "/home/alice/Photos/a.jpg",
+        "alice@example.com",
+        "https://alice.example.com/libraries/3f2b8c1e",
+        "/libraries/alice's notes",
+        "/files?token=abc",
+        "/files#top",
+        "/[unclosed",
+        "/[a]b/c",
+        "/a//b",
+        "//",
+        "files/a",
+        "/a/",
+        "/é/ü",
+        too_long.as_str(),
+    ] {
+        assert_eq!(kept(hostile), None, "{hostile:?} was kept");
+    }
+    // The limit of a shape check: a path of plain words can't be told from a route, so it is
+    // kept, as a message's words are (`redact` can't tell a name from a word either)
+    assert_eq!(kept("/home/alice").as_deref(), Some("/home/alice"));
+    // The longest that is kept
+    let longest = format!("/{}", "a".repeat(199));
+    assert_eq!(kept(&longest).as_deref(), Some(longest.as_str()));
+}
+
 #[test]
 fn what_another_crate_logs_never_leaves() {
     let events = captured(|| {
@@ -421,6 +853,57 @@ async fn an_error_of_ours_arrives_redacted_under_the_error_id(pool: PgPool) {
     // event (no contexts, the tunnel's tests) is the absence of them, not of the key
     assert!(!event["contexts"].is_null(), "{text}");
     drop(state);
+}
+
+/// A warning logged while the reports were off is not the report's to carry (theca/core#61):
+/// only those since an admin turned them on.
+#[sqlx::test]
+async fn the_warnings_from_while_the_reports_were_off_do_not_ride_on_the_first_report(
+    pool: PgPool,
+) {
+    let (tracker, _turn) = serially().await;
+    let off = AppState {
+        errors: ErrorReports::forced_off(true),
+        ..state(&pool).await
+    };
+    errors::sync(&off).await.unwrap();
+    let (before, after, error) = (marker(), marker(), marker());
+    tracing::warn!(target: "theca_core::jobs", "{before}");
+    // The admin turns them on, and its first day is over
+    let on = AppState {
+        errors: ErrorReports::default(),
+        ..off
+    };
+    errors::sync(&on).await.unwrap();
+    age(&pool).await;
+    errors::sync(&on).await.unwrap();
+    tracing::warn!(target: "theca_core::jobs", "{after}");
+    tracing::error!(target: "theca_core::jobs", "{error}");
+    flush();
+    let event = tracker.event_with(&error).await.expect("the error arrives");
+    let text = event.to_string();
+    assert!(text.contains(&after), "the warning since it was on: {text}");
+    assert!(
+        !text.contains(&before),
+        "the warning from while it was off: {text}"
+    );
+}
+
+/// What is logged once the reports are on is kept, and a later `sync` of the same switch (the
+/// admin changes another setting) doesn't start the count again.
+#[sqlx::test]
+async fn the_warnings_since_the_reports_were_turned_on_stay_through_a_later_sync(pool: PgPool) {
+    let (tracker, _turn) = serially().await;
+    let state = reporting(&pool, false).await;
+    let (warning, error) = (marker(), marker());
+    tracing::warn!(target: "theca_core::jobs", "{warning}");
+    age(&pool).await;
+    errors::sync(&state).await.unwrap();
+    tracing::error!(target: "theca_core::jobs", "{error}");
+    flush();
+    let event = tracker.event_with(&error).await.expect("the error arrives");
+    let text = event.to_string();
+    assert!(text.contains(&warning), "{text}");
 }
 
 #[sqlx::test]

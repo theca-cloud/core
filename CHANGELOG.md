@@ -1,6 +1,15 @@
 # Changelog
 
 Every release of `core`: the server, `@theca/client`, `openapi.json`.
+## [1.9.1] - 2026-12-14
+
+### Fixes
+
+- **errors**: Error reports keep to the consent and the redaction (theca/core#56, theca/core#61)
+- **deps**: Serde 1.0.229 was yanked, update it to 1.0.230
+- **deps**: Update lettre to 0.11.26 (five advisories) and ecdsa to 0.17.1 (yanked)
+- **name**: Name::key leaves the 20 letters Rust 1.100 lowercases and PostgreSQL 18 doesn't
+
 ## [1.9.0] - 2026-12-08
 
 ### Features
